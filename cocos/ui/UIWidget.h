@@ -717,75 +717,6 @@ public:
      */
     bool isLayoutComponentEnabled()const;
 
-    /**
-     * Set whether this widget must keep its touch event when pressed.
-     * When set to true, the parent scroll container will not intercept this widget's touch events,
-     * even if the drag threshold is exceeded.
-     * This is useful for widgets like sliders or buttons that should maintain their interaction state.
-     *
-     * @param mustKeep True if the widget must keep its touch events, false otherwise.
-     */
-    void setMustKeepTouchOnPress(bool mustKeep);
-
-    /**
-     * Query whether this widget must keep its touch events when pressed.
-     *
-     * @return True if the widget must keep its touch events, false otherwise.
-     */
-    bool isMustKeepTouchOnPress() const;
-
-    /**
-     * Set whether this widget allows its touch events to be interrupted by parent scroll containers.
-     * When set to true, parent scroll containers can intercept this widget's touch events
-     * when the drag threshold is exceeded, allowing the parent to take over scrolling.
-     *
-     * @param allowInterruption True if parent scroll interruption is allowed, false otherwise.
-     */
-    void setAllowParentScrollInterruption(bool allowInterruption);
-
-    /**
-     * Query whether this widget allows parent scroll interruption.
-     *
-     * @return True if parent scroll interruption is allowed, false otherwise.
-     */
-    bool isAllowParentScrollInterruption() const;
-
-    /**
-     * Set the touch priority for this widget when competing with parent scroll containers.
-     * Higher priority means the widget is more likely to keep its touch events.
-     * Default is 0.
-     *
-     * @param priority The touch priority value.
-     */
-    void setTouchPriority(int priority);
-
-    /**
-     * Query the touch priority for this widget.
-     *
-     * @return The touch priority value.
-     */
-    int getTouchPriority() const;
-
-    /**
-     * Cancel the current touch event when parent scroll container takes over.
-     * This is called when the parent scroll container intercepts the touch event.
-     * It will set highlight to false, trigger cancelUpEvent, and mark the touch as taken over.
-     */
-    void cancelTouchByParent();
-
-    /**
-     * Query whether the current touch has been taken over by a parent scroll container.
-     * When this returns true, the widget should skip any click/select/release event handling.
-     *
-     * @return True if the touch has been taken over by parent, false otherwise.
-     */
-    bool isTouchTakenOverByParent() const;
-
-    /**
-     * Reset the touch taken over state. Called when a new touch begins.
-     */
-    void resetTouchTakenOverState();
-
 CC_CONSTRUCTOR_ACCESS:
     
     friend class PageView;
@@ -913,12 +844,6 @@ protected:
     
     std::string _callbackType;
     std::string _callbackName;
-
-    bool _mustKeepTouchOnPress;
-    bool _allowParentScrollInterruption;
-    int _touchPriority;
-    bool _touchTakenOverByParent;
-
 private:
     class FocusNavigationController;
     static FocusNavigationController* _focusNavigationController;

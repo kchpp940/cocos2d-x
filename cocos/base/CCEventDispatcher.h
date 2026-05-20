@@ -195,6 +195,31 @@ public:
      */
     ~EventDispatcher();
 
+    // ---- Introspection for lifecycle observer (only useful for debug builds) ----
+
+    /** Summary of currently registered event listeners by type id. */
+    struct ListenerTypeInfo
+    {
+        EventListener::ListenerID typeId;
+        ssize_t sceneGraphCount = 0;
+        ssize_t fixedCount = 0;
+    };
+
+    /** Collect one summary entry per registered listener type id. */
+    void collectListenerTypeInfos(std::vector<ListenerTypeInfo>& outInfos) const;
+
+    /** Total number of registered listener types. */
+    size_t getRegisteredListenerTypeCount() const { return _listenerMap.size(); }
+
+    /** Number of targets (Node*) that have at least one scene-graph-based listener attached. */
+    size_t getAssociatedNodeCount() const { return _nodeListenersMap.size(); }
+
+    /** Number of listeners currently queued to be added (i.e. registered during dispatch). */
+    size_t getPendingAddCount() const { return _toAddedListeners.size(); }
+
+    /** Number of listeners currently queued to be removed (i.e. unregistered during dispatch). */
+    size_t getPendingRemoveCount() const { return _toRemovedListeners.size(); }
+
 #if CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS && COCOS2D_DEBUG > 0
     
     /**

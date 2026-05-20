@@ -31,6 +31,10 @@ THE SOFTWARE.
 
 // standard includes
 #include <string>
+#include <set>
+#include <map>
+#include <cstring>
+#include <functional>
 
 #include "2d/CCSpriteFrameCache.h"
 #include "platform/CCFileUtils.h"
@@ -77,7 +81,40 @@ THE SOFTWARE.
 using namespace std;
 
 NS_CC_BEGIN
-// FIXME: it should be a Director ivar. Move it there once support for multiple directors is added
+
+// ---------------------------------------------------------------------------
+// Scene lifecycle observer (debug).
+//
+// When Director::_sceneLifecycleObserverEnabled is true, Director will:
+//   * record every node lifecycle event (onEnter/onExit/cleanup)
+//   * record every scheduler registration/deregistration (timers + updates)
+//   * record every event listener add/remove
+//   * on every scene transition, walk the OLD scene's node tree and
+//     correlate with current scheduler/event-dispatcher state to produce
+//     a human-readable report of residual resources (node paths, listener
+//     types, timer targets, etc.)
+//
+// All recording goes through _appendTrace which is a no-op when the observer
+// is disabled, so production overhead is zero.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+void describeScene(Scene* scene, char* buf, size_t bufSize)
+{
+    if (!scene)
+    {
+        snprintf(buf, bufSize, "<null>");
+        return;
+    }
+    const std::string& name = scene->getName();
+    if (!name.empty())
+        snprintf(buf, bufSize, "Scene(%s, %p)", name.c_str(), static_cast<void*>(scene));
+    else
+        snprintf(buf, bufSize, "Scene(%p)", static_cast<void*>(scene));
+}
+
+} // anonymous namespace
 
 // singleton stuff
 static Director *s_SharedDirector = nullptr;
@@ -811,6 +848,15 @@ void Director::replaceScene(Scene *scene)
 
     ssize_t index = _scenesStack.size() - 1;
 
+    if (_sceneLifecycleObserverEnabled)
+    {
+        char outgoing[256] = {0};
+        char incoming[256] = {0};
+        describeScene(_scenesStack.at(index), outgoing, sizeof(outgoing));
+        describeScene(scene, incoming, sizeof(incoming));
+        CCLOG("[SceneObserver] replaceScene: %s -> %s", outgoing, incoming);
+    }
+
     _sendCleanupToScene = true;
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
     auto sEngine = ScriptEngineManager::getInstance()->getScriptEngine();
@@ -828,6 +874,16 @@ void Director::replaceScene(Scene *scene)
 void Director::pushScene(Scene *scene)
 {
     CCASSERT(scene, "the scene should not null");
+
+    if (_sceneLifecycleObserverEnabled)
+    {
+        char outgoing[256] = {0};
+        char incoming[256] = {0};
+        describeScene(_runningScene, outgoing, sizeof(outgoing));
+        describeScene(scene, incoming, sizeof(incoming));
+        CCLOG("[SceneObserver] pushScene: %s -> %s (old scene suspended)",
+              outgoing, incoming);
+    }
 
     _sendCleanupToScene = false;
 
@@ -853,15 +909,31 @@ void Director::popScene()
         sEngine->releaseScriptObject(this, _scenesStack.back());
     }
 #endif // CC_ENABLE_GC_FOR_NATIVE_OBJECTS
+
+    Scene* popped = _scenesStack.back();
     _scenesStack.popBack();
     ssize_t c = _scenesStack.size();
 
     if (c == 0)
     {
+        if (_sceneLifecycleObserverEnabled)
+        {
+            char desc[256] = {0};
+            describeScene(popped, desc, sizeof(desc));
+            CCLOG("[SceneObserver] popScene: %s -> END (director will terminate)", desc);
+        }
         end();
     }
     else
     {
+        if (_sceneLifecycleObserverEnabled)
+        {
+            char poppedDesc[256] = {0};
+            char nextDesc[256] = {0};
+            describeScene(popped, poppedDesc, sizeof(poppedDesc));
+            describeScene(_scenesStack.at(c - 1), nextDesc, sizeof(nextDesc));
+            CCLOG("[SceneObserver] popScene: %s -> %s", poppedDesc, nextDesc);
+        }
         _sendCleanupToScene = true;
         _nextScene = _scenesStack.at(c - 1);
     }
@@ -925,6 +997,13 @@ void Director::popToSceneStackLevel(int level)
     }
 
     _nextScene = _scenesStack.back();
+
+    if (_sceneLifecycleObserverEnabled)
+    {
+        char desc[256] = {0};
+        describeScene(_nextScene, desc, sizeof(desc));
+        CCLOG("[SceneObserver] popToSceneStackLevel(%d): resuming %s", level, desc);
+    }
 
     // cleanup running scene
     _sendCleanupToScene = true;
@@ -1074,6 +1153,15 @@ void Director::setNextScene()
 {
     _eventDispatcher->dispatchEvent(_beforeSetNextScene);
 
+    Scene* outgoingScene = _runningScene;
+    if (_sceneLifecycleObserverEnabled)
+    {
+        char desc[256] = {0};
+        describeScene(outgoingScene, desc, sizeof(desc));
+        CCLOG("[SceneObserver] setNextScene: outgoing=%s incoming=%p cleanup=%d",
+              desc, static_cast<void*>(_nextScene), _sendCleanupToScene ? 1 : 0);
+    }
+
     bool runningIsTransition = dynamic_cast<TransitionScene*>(_runningScene) != nullptr;
     bool newIsTransition = dynamic_cast<TransitionScene*>(_nextScene) != nullptr;
 
@@ -1106,6 +1194,11 @@ void Director::setNextScene()
     {
         _runningScene->onEnter();
         _runningScene->onEnterTransitionDidFinish();
+    }
+
+    if (_sceneLifecycleObserverEnabled)
+    {
+        _logSceneTransitionResiduals(outgoingScene);
     }
     
     _eventDispatcher->dispatchEvent(_afterSetNextScene);
@@ -1420,6 +1513,382 @@ void Director::setAnimationInterval(float interval, SetIntervalReason reason)
     {
         stopAnimation();
         startAnimation(reason);
+    }
+}
+
+void Director::logCurrentSubsystemsSnapshot() const
+{
+    CCLOG("[SceneObserver] Current subsystems state:");
+    if (_scheduler)
+    {
+        size_t targetCount = _scheduler->getRegisteredTargetCount();
+        size_t pendingFuncs = _scheduler->getPendingFunctionCount();
+        CCLOG("[SceneObserver]   Scheduler: %zu targets, %zu pending functions", targetCount, pendingFuncs);
+    }
+    if (_eventDispatcher)
+    {
+        CCLOG("[SceneObserver]   EventDispatcher: %zu listener types, %zu nodes with listeners, %zu pending add/remove",
+              _eventDispatcher->getRegisteredListenerTypeCount(),
+              _eventDispatcher->getAssociatedNodeCount(),
+              _eventDispatcher->getPendingAddCount() + _eventDispatcher->getPendingRemoveCount());
+    }
+    CCLOG("[SceneObserver]   Trace buffer: %zu entries (frame %u)", _traceBuffer.size(), _traceFrameCounter);
+}
+
+void Director::inspectSceneLifecycle(Scene* scene)
+{
+    if (!scene)
+        scene = _runningScene;
+    if (!scene)
+    {
+        CCLOG("[SceneObserver] inspectSceneLifecycle: no scene to inspect");
+        return;
+    }
+
+    char sceneDesc[256];
+    describeScene(scene, sceneDesc, sizeof(sceneDesc));
+    CCLOG("[SceneObserver] Inspecting lifecycle for %s", sceneDesc);
+
+    // Walk the scene tree and report any nodes that still have scheduler
+    // or event-dispatcher registrations. We do NOT trigger onExit/cleanup —
+    // the caller is responsible for ensuring the scene is in the right state.
+    _logSceneTransitionResiduals(scene);
+}
+
+// ---- Trace hook implementations (static) ----
+
+void Director::traceNodeLifecycle(Node* node, const char* event)
+{
+    if (!node) return;
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled) return;
+
+    TraceEntry::Kind kind;
+    if (strcmp(event, "onEnter") == 0)       kind = TraceEntry::NodeOnEnter;
+    else if (strcmp(event, "onExit") == 0)   kind = TraceEntry::NodeOnExit;
+    else if (strcmp(event, "cleanup") == 0)  kind = TraceEntry::NodeCleanup;
+    else                                     kind = TraceEntry::NodeOnEnter;
+
+    self->_appendTrace(kind, static_cast<void*>(node),
+                       StringUtils::format("node=%p path=%s",
+                           static_cast<void*>(node),
+                           _buildNodePath(node).c_str()));
+}
+
+void Director::traceSchedulerTimer(void* target, bool added, const std::string& key, float interval)
+{
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled || !target) return;
+
+    self->_appendTrace(
+        added ? TraceEntry::SchedulerTimerAdded : TraceEntry::SchedulerTimerRemoved,
+        target,
+        StringUtils::format("target=%p key=%s interval=%.4f",
+            target, key.c_str(), interval));
+}
+
+void Director::traceSchedulerUpdate(void* target, bool added, int priority)
+{
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled || !target) return;
+
+    self->_appendTrace(
+        added ? TraceEntry::SchedulerUpdateAdded : TraceEntry::SchedulerUpdateRemoved,
+        target,
+        StringUtils::format("target=%p priority=%d", target, priority));
+}
+
+void Director::traceEventListener(EventListener* listener, bool added)
+{
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled || !listener) return;
+
+    std::string info = StringUtils::format("listener=%p type=%s",
+        static_cast<void*>(listener),
+        listener->getListenerID().c_str());
+    if (listener->getAssociatedNode())
+    {
+        info += StringUtils::format(" node=%p path=%s",
+            static_cast<void*>(listener->getAssociatedNode()),
+            _buildNodePath(listener->getAssociatedNode()).c_str());
+    }
+
+    self->_appendTrace(
+        added ? TraceEntry::EventListenerAdded : TraceEntry::EventListenerRemoved,
+        static_cast<void*>(listener), info);
+}
+
+void Director::traceSchedulerAllForTarget(void* target)
+{
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled || !target) return;
+
+    self->_appendTrace(
+        TraceEntry::SchedulerAllRemovedForTarget,
+        target,
+        StringUtils::format("target=%p allRemoved", target));
+}
+
+void Director::traceSchedulerPauseTarget(void* target, bool paused)
+{
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled || !target) return;
+
+    self->_appendTrace(
+        paused ? TraceEntry::SchedulerPauseTarget : TraceEntry::SchedulerResumeTarget,
+        target,
+        StringUtils::format("target=%p %s", target, paused ? "paused" : "resumed"));
+}
+
+void Director::traceEventListenerPause(void* target, bool paused)
+{
+    Director* self = s_SharedDirector;
+    if (!self || !self->_sceneLifecycleObserverEnabled || !target) return;
+
+    self->_appendTrace(
+        paused ? TraceEntry::EventListenerPause : TraceEntry::EventListenerResume,
+        target,
+        StringUtils::format("target=%p listeners %s", target, paused ? "paused" : "resumed"));
+}
+
+// ---- Internal trace helpers ----
+
+void Director::_appendTrace(TraceEntry::Kind kind, void* target, const std::string& info)
+{
+    if (!_sceneLifecycleObserverEnabled) return;
+
+    TraceEntry entry;
+    entry.kind = kind;
+    entry.target = target;
+    entry.info = info;
+    entry.frame = _traceFrameCounter;
+
+    _traceBuffer.push_back(std::move(entry));
+}
+
+std::string Director::_buildNodePath(Node* node)
+{
+    if (!node) return "<null>";
+
+    // Build path from root to this node.
+    std::vector<Node*> chain;
+    Node* curr = node;
+    while (curr)
+    {
+        chain.push_back(curr);
+        curr = curr->getParent();
+    }
+
+    std::string path;
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+    {
+        path += '/';
+        const std::string& name = (*it)->getName();
+        if (!name.empty())
+            path += name;
+        else
+            path += StringUtils::format("Node%p", static_cast<void*>(*it));
+    }
+    return path;
+}
+
+void Director::_collectNodePaths(Node* root, std::vector<std::string>& outPaths)
+{
+    if (!root) return;
+    outPaths.push_back(_buildNodePath(root));
+    const auto& children = root->getChildren();
+    for (const auto& child : children)
+        _collectNodePaths(child, outPaths);
+}
+
+void Director::_logSceneTransitionResiduals(Scene* oldScene) const
+{
+    if (!oldScene) return;
+
+    // Collect all node pointers in the old scene tree.
+    std::vector<Node*> oldSceneNodes;
+    oldSceneNodes.reserve(64);
+    std::function<void(Node*)> collectNodes = [&](Node* n) {
+        if (!n) return;
+        oldSceneNodes.push_back(n);
+        const auto& children = n->getChildren();
+        for (const auto& child : children)
+            collectNodes(child);
+    };
+    collectNodes(oldScene);
+
+    // Build a set of old scene node pointers for quick lookup.
+    std::set<void*> oldNodeSet;
+    oldNodeSet.reserve(oldSceneNodes.size() * 2);
+    for (Node* n : oldSceneNodes)
+        oldNodeSet.insert(static_cast<void*>(n));
+
+    CCLOG("[SceneObserver] Old scene had %zu nodes. Checking for residuals...", oldSceneNodes.size());
+
+    // ---- Check Scheduler ----
+    if (_scheduler)
+    {
+        std::vector<Scheduler::TargetInfo> infos;
+        _scheduler->collectTargetInfos(infos);
+
+        for (const auto& info : infos)
+        {
+            if (oldNodeSet.find(info.target) != oldNodeSet.end())
+            {
+                Node* n = static_cast<Node*>(info.target);
+                if (info.hasUpdate || info.timerCount > 0)
+                {
+                    CCLOG("[SceneObserver]   RESIDUAL SCHEDULER: node=%s update=%s(prio=%d,paused=%d) timers=%d(paused=%d)",
+                          _buildNodePath(n).c_str(),
+                          info.hasUpdate ? "YES" : "no",
+                          info.updatePriority,
+                          info.updatePaused ? 1 : 0,
+                          info.timerCount,
+                          info.timerPaused ? 1 : 0);
+                }
+            }
+        }
+    }
+
+    // ---- Check EventDispatcher ----
+    if (_eventDispatcher)
+    {
+        // Check all registered listener types
+        std::vector<EventDispatcher::ListenerTypeInfo> listenerInfos;
+        _eventDispatcher->collectListenerTypeInfos(listenerInfos);
+
+        for (const auto& lti : listenerInfos)
+        {
+            ssize_t total = lti.sceneGraphCount + lti.fixedCount;
+            if (total > 0)
+            {
+                CCLOG("[SceneObserver]   LISTENER TYPE STILL ACTIVE: type=%s sceneGraph=%zd fixed=%zd",
+                      lti.typeId.c_str(), lti.sceneGraphCount, lti.fixedCount);
+            }
+        }
+    }
+
+    // ---- Check trace buffer for relevant entries ----
+    // Filter trace entries that reference old scene nodes but were NOT
+    // properly removed (added without a corresponding removal).
+    {
+        std::map<void*, std::vector<const TraceEntry*>> addEntries;
+        std::map<void*, std::vector<const TraceEntry*>> removeEntries;
+
+        for (const auto& entry : _traceBuffer)
+        {
+            if (oldNodeSet.find(entry.target) == oldNodeSet.end())
+                continue;
+
+            switch (entry.kind)
+            {
+                case TraceEntry::SchedulerTimerAdded:
+                case TraceEntry::SchedulerUpdateAdded:
+                case TraceEntry::EventListenerAdded:
+                    addEntries[entry.target].push_back(&entry);
+                    break;
+                case TraceEntry::SchedulerTimerRemoved:
+                case TraceEntry::SchedulerUpdateRemoved:
+                case TraceEntry::SchedulerAllRemovedForTarget:
+                case TraceEntry::EventListenerRemoved:
+                    removeEntries[entry.target].push_back(&entry);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // Report targets that have unmatched additions.
+        for (const auto& kv : addEntries)
+        {
+            void* target = kv.first;
+            size_t addCount = kv.second.size();
+            auto it = removeEntries.find(target);
+            size_t removeCount = (it != removeEntries.end()) ? it->second.size() : 0;
+
+            if (addCount > removeCount)
+            {
+                Node* n = static_cast<Node*>(target);
+                CCLOG("[SceneObserver]   TRACE MISMATCH: node=%s has %zu additions but only %zu removals",
+                      _buildNodePath(n).c_str(), addCount, removeCount);
+                for (const auto* e : kv.second)
+                {
+                    const char* kindStr = "?";
+                    switch (e->kind)
+                    {
+                        case TraceEntry::SchedulerTimerAdded:   kindStr = "timer+"; break;
+                        case TraceEntry::SchedulerUpdateAdded:  kindStr = "update+"; break;
+                        case TraceEntry::EventListenerAdded:    kindStr = "listener+"; break;
+                        default: break;
+                    }
+                    CCLOG("[SceneObserver]     [%s] %s", kindStr, e->info.c_str());
+                }
+            }
+        }
+    }
+
+    // ---- Check paused state residuals ----
+    // Targets that are paused but never resumed or cleaned up during the transition.
+    {
+        // scheduler pause state per target
+        std::map<void*, int> schedPauseState;
+        // event listener pause state per target
+        std::map<void*, int> listenerPauseState;
+
+        for (const auto& entry : _traceBuffer)
+        {
+            if (oldNodeSet.find(entry.target) == oldNodeSet.end())
+                continue;
+
+            if (entry.kind == TraceEntry::SchedulerPauseTarget)
+                schedPauseState[entry.target]++;
+            else if (entry.kind == TraceEntry::SchedulerResumeTarget)
+                schedPauseState[entry.target]--;
+            else if (entry.kind == TraceEntry::EventListenerPause)
+                listenerPauseState[entry.target]++;
+            else if (entry.kind == TraceEntry::EventListenerResume)
+                listenerPauseState[entry.target]--;
+        }
+
+        for (const auto& kv : schedPauseState)
+        {
+            if (kv.second > 0)
+            {
+                Node* n = static_cast<Node*>(kv.first);
+                CCLOG("[SceneObserver]   UNRESUMED SCHEDULER: node=%s pauseCount=%d (not resumed, will not fire)",
+                      _buildNodePath(n).c_str(), kv.second);
+            }
+        }
+
+        for (const auto& kv : listenerPauseState)
+        {
+            if (kv.second > 0)
+            {
+                Node* n = static_cast<Node*>(kv.first);
+                CCLOG("[SceneObserver]   UNRESUMED LISTENER: node=%s pauseCount=%d (listener paused but not resumed)",
+                      _buildNodePath(n).c_str(), kv.second);
+            }
+        }
+    }
+
+    CCLOG("[SceneObserver] Residual check complete.");
+}
+
+void Director::setSceneLifecycleObserverEnabled(bool enabled)
+{
+    if (_sceneLifecycleObserverEnabled == enabled)
+        return;
+    _sceneLifecycleObserverEnabled = enabled;
+    if (enabled)
+    {
+        _traceBuffer.clear();
+        _traceBuffer.reserve(256);
+        CCLOG("[SceneObserver] Enabled. All Node/Scheduler/EventDispatcher changes will be traced.");
+    }
+    else
+    {
+        CCLOG("[SceneObserver] Disabled. %zu trace entries discarded.", _traceBuffer.size());
+        _traceBuffer.clear();
     }
 }
 

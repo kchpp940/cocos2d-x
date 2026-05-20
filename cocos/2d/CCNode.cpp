@@ -207,7 +207,9 @@ void Node::cleanup()
         ScriptEngineManager::sendNodeEventToLua(this, kNodeOnCleanup);
     }
 #endif // #if CC_ENABLE_SCRIPT_BINDING
-    
+
+    Director::traceNodeLifecycle(this, "cleanup");
+
     // actions
     this->stopAllActions();
     // timers
@@ -1298,6 +1300,8 @@ void Node::onEnter()
     this->resume();
     
     _running = true;
+
+    Director::traceNodeLifecycle(this, "onEnter");
     
 #if CC_ENABLE_SCRIPT_BINDING
     if (_scriptType == kScriptTypeLua)
@@ -1384,6 +1388,8 @@ void Node::onExit()
     
     for( const auto &child: _children)
         child->onExit();
+
+    Director::traceNodeLifecycle(this, "onExit");
     
 #if CC_ENABLE_SCRIPT_BINDING
     if (_scriptType == kScriptTypeLua)

@@ -38,17 +38,17 @@ static const float BOUNCE_BACK_DURATION = 1.0f;
 
 #define MOVE_INCH            7.0f/160.0f
 
-namespace ui {
-
-IMPLEMENT_CLASS_GUI_INFO(ScrollView)
-
-float ScrollView::convertDistanceFromPointToInch(const Vec2& dis)
+static float convertDistanceFromPointToInch(const Vec2& dis)
 {
     auto glview = Director::getInstance()->getOpenGLView();
     int dpi = Device::getDPI();
     float distance = Vec2(dis.x * glview->getScaleX() / dpi, dis.y * glview->getScaleY() / dpi).getLength();
     return distance;
 }
+
+namespace ui {
+
+IMPLEMENT_CLASS_GUI_INFO(ScrollView)
 
 ScrollView::ScrollView():
 _innerContainer(nullptr),
@@ -76,13 +76,7 @@ _scrollBarEnabled(true),
 _verticalScrollBar(nullptr),
 _horizontalScrollBar(nullptr),
 _scrollViewEventListener(nullptr),
-_eventCallback(nullptr),
-_touchCapturePolicy(TouchCapturePolicy::AUTO),
-_dragThreshold(10.0f),
-_directionBias(0.0f),
-_directionRatio(1.0f),
-_directionThresholdFactor(1.0f),
-_childTouchInterrupted(false)
+_eventCallback(nullptr)
 {
     setTouchEnabled(true);
     _propagateTouchEvents = false;
@@ -1069,96 +1063,6 @@ void ScrollView::update(float dt)
     }
 }
 
-bool ScrollView::shouldInterceptTouchEvent(Widget* sender, Touch *touch)
-{
-    Vec2 touchPoint = touch->getLocation();
-    bool shouldIntercept = false;
-
-    switch (_touchCapturePolicy)
-    {
-        case TouchCapturePolicy::PARENT_FIRST:
-        {
-            shouldIntercept = true;
-        }
-        break;
-        case TouchCapturePolicy::CHILD_FIRST:
-        {
-            shouldIntercept = false;
-        }
-        break;
-        case TouchCapturePolicy::AUTO:
-        {
-            if (sender->isMustKeepTouchOnPress())
-            {
-                shouldIntercept = false;
-            }
-            else if (sender->isAllowParentScrollInterruption())
-            {
-                float offsetX = std::abs(sender->getTouchBeganPosition().x - touchPoint.x);
-                float offsetY = std::abs(sender->getTouchBeganPosition().y - touchPoint.y);
-
-                float adjustedOffsetX = offsetX * (1.0f + _directionBias);
-                float adjustedOffsetY = offsetY * (1.0f - _directionBias);
-
-                float offsetInInch = 0;
-                switch (_direction)
-                {
-                    case Direction::HORIZONTAL:
-                        offsetInInch = convertDistanceFromPointToInch(Vec2(adjustedOffsetX, 0.0f));
-                        break;
-                    case Direction::VERTICAL:
-                        offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, adjustedOffsetY));
-                        break;
-                    case Direction::BOTH:
-                        offsetInInch = convertDistanceFromPointToInch(Vec2(adjustedOffsetX, adjustedOffsetY));
-                        break;
-                    default:
-                        break;
-                }
-
-                float thresholdInInch = _dragThreshold / 160.0f;
-                int childPriority = sender->getTouchPriority();
-
-                if (childPriority > 0)
-                {
-                    thresholdInInch *= (1.0f + childPriority * 0.2f);
-                }
-
-                if (offsetInInch > thresholdInInch)
-                {
-                    shouldIntercept = true;
-                }
-            }
-            else
-            {
-                float offsetInInch = 0;
-                switch (_direction)
-                {
-                    case Direction::HORIZONTAL:
-                        offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(sender->getTouchBeganPosition().x - touchPoint.x), 0.0f));
-                        break;
-                    case Direction::VERTICAL:
-                        offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(sender->getTouchBeganPosition().y - touchPoint.y)));
-                        break;
-                    case Direction::BOTH:
-                        offsetInInch = convertDistanceFromPointToInch(sender->getTouchBeganPosition() - touchPoint);
-                        break;
-                    default:
-                        break;
-                }
-
-                if (offsetInInch > _childFocusCancelOffsetInInch)
-                {
-                    shouldIntercept = true;
-                }
-            }
-        }
-        break;
-    }
-
-    return shouldIntercept;
-}
-
 void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sender,Touch* touch)
 {
     if(!_touchEnabled)
@@ -1168,14 +1072,12 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
     }
     if(_direction == Direction::NONE)
         return;
-
     Vec2 touchPoint = touch->getLocation();
     switch (event)
     {
         case TouchEventType::BEGAN:
         {
             _isInterceptTouch = true;
-            _childTouchInterrupted = false;
             _touchBeganPosition = touch->getLocation();
             handlePressLogic(touch);
         }
@@ -1183,14 +1085,25 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
         case TouchEventType::MOVED:
         {
             _touchMovePosition = touch->getLocation();
-
-            if (shouldInterceptTouchEvent(sender, touch))
+            // calculates move offset in points
+            float offsetInInch = 0;
+            switch (_direction)
             {
-                if (!_childTouchInterrupted)
-                {
-                    sender->cancelTouchByParent();
-                    _childTouchInterrupted = true;
-                }
+                case Direction::HORIZONTAL:
+                    offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(sender->getTouchBeganPosition().x - touchPoint.x), 0.0f));
+                    break;
+                case Direction::VERTICAL:
+                    offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(sender->getTouchBeganPosition().y - touchPoint.y)));
+                    break;
+                case Direction::BOTH:
+                    offsetInInch = convertDistanceFromPointToInch(sender->getTouchBeganPosition() - touchPoint);
+                    break;
+                default:
+                    break;
+            }
+            if (offsetInInch > _childFocusCancelOffsetInInch)
+            {
+                sender->setHighlighted(false);
                 handleMoveLogic(touch);
             }
         }
@@ -1201,8 +1114,10 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
         {
             _touchEndPosition = touch->getLocation();
             handleReleaseLogic(touch);
-            _isInterceptTouch = false;
-            _childTouchInterrupted = false;
+            if (sender->isSwallowTouches())
+            {
+                _isInterceptTouch = false;
+            }
         }
         break;
     }
@@ -1585,12 +1500,6 @@ void ScrollView::copySpecialProperties(Widget *widget)
         _eventCallback = scrollView->_eventCallback;
         _ccEventCallback = scrollView->_ccEventCallback;
         
-        _touchCapturePolicy = scrollView->_touchCapturePolicy;
-        _dragThreshold = scrollView->_dragThreshold;
-        _directionBias = scrollView->_directionBias;
-        _directionRatio = scrollView->_directionRatio;
-        _directionThresholdFactor = scrollView->_directionThresholdFactor;
-        
         setScrollBarEnabled(scrollView->isScrollBarEnabled());
         if(isScrollBarEnabled())
         {
@@ -1650,57 +1559,6 @@ Widget* ScrollView::findNextFocusedWidget(cocos2d::ui::Widget::FocusDirection di
         return Widget::findNextFocusedWidget(direction, current);
     }
 }
-
-void ScrollView::setTouchCapturePolicy(TouchCapturePolicy policy)
-{
-    _touchCapturePolicy = policy;
-}
-
-ScrollView::TouchCapturePolicy ScrollView::getTouchCapturePolicy() const
-{
-    return _touchCapturePolicy;
-}
-
-void ScrollView::setDragThreshold(float threshold)
-{
-    _dragThreshold = threshold;
-}
-
-float ScrollView::getDragThreshold() const
-{
-    return _dragThreshold;
-}
-
-void ScrollView::setDirectionBias(float bias)
-{
-    _directionBias = clampf(bias, -1.0f, 1.0f);
-}
-
-float ScrollView::getDirectionBias() const
-{
-    return _directionBias;
-}
-
-void ScrollView::setDirectionRatio(float ratio)
-{
-    _directionRatio = MAX(1.0f, ratio);
-}
-
-float ScrollView::getDirectionRatio() const
-{
-    return _directionRatio;
-}
-
-void ScrollView::setDirectionThresholdFactor(float factor)
-{
-    _directionThresholdFactor = clampf(factor, 0.1f, 1.0f);
-}
-
-float ScrollView::getDirectionThresholdFactor() const
-{
-    return _directionThresholdFactor;
-}
-
 }
 
 NS_CC_END

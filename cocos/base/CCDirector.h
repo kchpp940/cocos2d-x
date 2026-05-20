@@ -30,6 +30,8 @@ THE SOFTWARE.
 #include <stack>
 #include <thread>
 #include <chrono>
+#include <string>
+#include <vector>
 
 #include "platform/CCPlatformMacros.h"
 #include "base/CCRef.h"
@@ -54,6 +56,7 @@ class Scheduler;
 class ActionManager;
 class EventDispatcher;
 class EventCustom;
+class EventListener;
 class EventListenerCustom;
 class TextureCache;
 class Renderer;
@@ -507,6 +510,60 @@ public:
      */
     bool isValid() const { return !_invalid; }
 
+    // ---- Scene lifecycle observer (debug) ----
+    //
+    // When enabled, the Director will automatically record the state of the
+    // Scheduler and EventDispatcher before and after every scene transition
+    // (replaceScene / pushScene / popScene / popToSceneStackLevel) and log
+    // the diff so that leaked schedulers / timers / event listeners / nodes
+    // belonging to the old scene can be diagnosed quickly.
+
+    /** Enable or disable the scene lifecycle observer. Defaults to false
+     *  (zero overhead). When enabled, a snapshot of Scheduler and
+     *  EventDispatcher is taken for every outgoing scene and compared with
+     *  the state after cleanup to produce a human-readable diff log.
+     */
+    void setSceneLifecycleObserverEnabled(bool enabled);
+    bool isSceneLifecycleObserverEnabled() const { return _sceneLifecycleObserverEnabled; }
+
+    /** Force a snapshot of the current Scheduler and EventDispatcher state
+     *  and log a human-readable summary. Useful when debugging a specific
+     *  point in time.
+     */
+    void logCurrentSubsystemsSnapshot() const;
+
+    /** Inspect the currently running scene's subsystems state and report
+     *  nodes that still have scheduler registrations or event listeners.
+     *  Does NOT trigger onExit/cleanup — the caller is responsible for
+     *  ensuring the scene is in the expected state.
+     *  @param scene The scene to inspect. If null, the running scene is used.
+     */
+    void inspectSceneLifecycle(Scene* scene);
+
+    // ---- Trace hooks (called by Scheduler / EventDispatcher / Node) ----
+    // These are no-ops when the observer is disabled.
+
+    /** Record a node lifecycle event (onEnter/onExit/cleanup). */
+    static void traceNodeLifecycle(Node* node, const char* event);
+
+    /** Record a scheduler timer registration change. */
+    static void traceSchedulerTimer(void* target, bool added, const std::string& key, float interval);
+
+    /** Record a scheduler per-frame update registration change. */
+    static void traceSchedulerUpdate(void* target, bool added, int priority);
+
+    /** Record an event listener registration change. */
+    static void traceEventListener(EventListener* listener, bool added);
+
+    /** Record that all scheduler registrations for a target are being removed. */
+    static void traceSchedulerAllForTarget(void* target);
+
+    /** Record a scheduler target pause/resume state change. */
+    static void traceSchedulerPauseTarget(void* target, bool paused);
+
+    /** Record an event listener pause/resume state change for a node target. */
+    static void traceEventListenerPause(void* target, bool paused);
+
 protected:
     void reset();
     
@@ -643,6 +700,53 @@ protected:
 
     /* whether or not the director is in a valid state */
     bool _invalid = false;
+
+    /* whether scene lifecycle observation is enabled (default: false) */
+    bool _sceneLifecycleObserverEnabled = false;
+
+    // ---- Scene lifecycle trace buffer ----
+    // Only populated when _sceneLifecycleObserverEnabled is true.
+    // Records every node lifecycle, scheduler, and event-dispatcher change
+    // so that scene-transition diffs can pinpoint exact residual resources.
+
+    struct TraceEntry
+    {
+        enum Kind {
+            NodeOnEnter,
+            NodeOnExit,
+            NodeCleanup,
+            SchedulerTimerAdded,
+            SchedulerTimerRemoved,
+            SchedulerUpdateAdded,
+            SchedulerUpdateRemoved,
+            SchedulerAllRemovedForTarget,
+            SchedulerPauseTarget,
+            SchedulerResumeTarget,
+            EventListenerAdded,
+            EventListenerRemoved,
+            EventListenerPause,
+            EventListenerResume
+        };
+        Kind       kind = NodeOnEnter;
+        void*      target = nullptr;
+        std::string info;
+        uint32_t   frame = 0;
+    };
+
+    std::vector<TraceEntry> _traceBuffer;
+    uint32_t _traceFrameCounter = 0;
+
+    /** Append one trace entry (no-op when observer disabled). */
+    void _appendTrace(TraceEntry::Kind kind, void* target, const std::string& info);
+
+    /** Walk a node tree and collect all node paths. */
+    static void _collectNodePaths(Node* root, std::vector<std::string>& outPaths);
+
+    /** Build a human-readable path for a node (e.g. "/SceneName/ParentName/ChildName"). */
+    static std::string _buildNodePath(Node* node);
+
+    /** Compare scheduler/state before vs after and print node-level residuals. */
+    void _logSceneTransitionResiduals(Scene* oldScene) const;
 
     // GLView will recreate stats labels to fit visible rect
     friend class GLView;

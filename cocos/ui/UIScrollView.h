@@ -64,7 +64,7 @@ public:
     };
 
     /**
-     * ScrollView scroll event type.
+     * Scrollview scroll event type.
      */
     enum class EventType
     {
@@ -81,16 +81,6 @@ public:
 		SCROLLING_BEGAN,
 		SCROLLING_ENDED,
         AUTOSCROLL_ENDED
-    };
-
-    /**
-     * Touch capture policy for handling nested scroll scenarios.
-     */
-    enum class TouchCapturePolicy
-    {
-        AUTO,
-        PARENT_FIRST,
-        CHILD_FIRST
     };
 
     /**
@@ -569,90 +559,9 @@ public:
      */
     virtual Widget* findNextFocusedWidget(FocusDirection direction, Widget* current) override;
 	
-    /**
-     * Set the touch capture policy for handling nested scroll scenarios.
-     *
-     * @param policy The touch capture policy:
-     *   - AUTO: Automatically determine who should handle the touch based on drag direction and threshold
-     *   - PARENT_FIRST: Parent scroll container always has priority
-     *   - CHILD_FIRST: Child widgets always have priority
-     */
-    void setTouchCapturePolicy(TouchCapturePolicy policy);
-
-    /**
-     * Query the touch capture policy.
-     *
-     * @return The current touch capture policy.
-     */
-    TouchCapturePolicy getTouchCapturePolicy() const;
-
-    /**
-     * Set the drag threshold in points for determining when to intercept touch events.
-     * This value is used when TouchCapturePolicy::AUTO is active.
-     *
-     * @param threshold The drag threshold in points.
-     */
-    void setDragThreshold(float threshold);
-
-    /**
-     * Query the drag threshold.
-     *
-     * @return The drag threshold in points.
-     */
-    float getDragThreshold() const;
-
-    /**
-     * Set the direction bias for determining touch ownership in ambiguous scenarios.
-     * A value of 0 means equal weight for both directions.
-     * Positive values bias toward horizontal, negative values bias toward vertical.
-     *
-     * @param bias The direction bias value. Range: [-1.0, 1.0]
-     */
-    void setDirectionBias(float bias);
-
-    /**
-     * Query the direction bias.
-     *
-     * @return The direction bias value.
-     */
-    float getDirectionBias() const;
-
-    /**
-     * Set the direction ratio for determining if the touch movement is primarily in the scroll direction.
-     * When the primary direction offset exceeds the secondary direction offset multiplied by this ratio,
-     * the movement is considered to be in the scroll direction.
-     * Default is 1.0 for ScrollView.
-     *
-     * @param ratio The direction ratio. Must be >= 1.0.
-     */
-    void setDirectionRatio(float ratio);
-
-    /**
-     * Query the direction ratio.
-     *
-     * @return The direction ratio value.
-     */
-    float getDirectionRatio() const;
-
-    /**
-     * Set the threshold factor applied when the movement is determined to be in the scroll direction.
-     * A lower value makes it easier for the scroll container to take over the touch.
-     * Default is 1.0 for ScrollView.
-     *
-     * @param factor The threshold factor. Range: (0.0, 1.0].
-     */
-    void setDirectionThresholdFactor(float factor);
-
-    /**
-     * Query the direction threshold factor.
-     *
-     * @return The direction threshold factor value.
-     */
-    float getDirectionThresholdFactor() const;
-
-    /**
-     * Query whether the user is currently dragging the ScrollView to scroll it
-     */
+	/**
+	 * @return Whether the user is currently dragging the ScrollView to scroll it
+	 */
 	bool isScrolling() const { return _scrolling; }
 	/**
 	 * @return Whether the ScrollView is currently scrolling because of a bounceback or inertia slowdown.
@@ -682,8 +591,6 @@ protected:
     
     virtual void initScrollBar();
     virtual void removeScrollBar();
-
-    static float convertDistanceFromPointToInch(const Vec2& dis);
     
     Vec2 flattenVectorByDirection(const Vec2& vector);
     
@@ -716,9 +623,7 @@ protected:
     virtual void handleReleaseLogic(Touch *touch);
 
     virtual void interceptTouchEvent(Widget::TouchEventType event,Widget* sender,Touch *touch) override;
-
-    virtual bool shouldInterceptTouchEvent(Widget* sender, Touch *touch);
-
+    
     void processScrollEvent(MoveDirection dir, bool bounce);
     void processScrollingEvent();
 	void processScrollingEndedEvent();
@@ -773,13 +678,6 @@ protected:
     
     Ref* _scrollViewEventListener;
     ccScrollViewCallback _eventCallback;
-
-    TouchCapturePolicy _touchCapturePolicy;
-    float _dragThreshold;
-    float _directionBias;
-    float _directionRatio;
-    float _directionThresholdFactor;
-    bool _childTouchInterrupted;
 };
 
 }
