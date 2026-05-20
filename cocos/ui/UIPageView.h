@@ -339,6 +339,7 @@ protected:
     virtual void onItemListChanged() override;
     virtual void onSizeChanged() override;
     virtual void handleReleaseLogic(Touch *touch) override;
+    virtual void handleMoveLogic(Touch *touch) override;
     virtual void handlePressLogic(Touch *touch) override;
 
     virtual Widget* createCloneInstance() override;

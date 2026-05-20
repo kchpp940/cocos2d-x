@@ -93,7 +93,7 @@ endmacro()
 macro(use_cocos2dx_libs_depend target)
     cocos2dx_depend()
     foreach(platform_lib ${PLATFORM_SPECIFIC_LIBS})
-        target_link_libraries(${target} PUBLIC ${platform_lib})
+        target_link_libraries(${target} ${platform_lib})
     endforeach()
 
     if(LINUX)

@@ -156,6 +156,9 @@ _positionType(PositionType::ABSOLUTE),
 _actionTag(0),
 _customSize(Size::ZERO),
 _hitted(false),
+_touchCancelled(false),
+_touchOwned(false),
+_touchId(-1),
 _hittedByCamera(nullptr),
 _touchListener(nullptr),
 _flippedX(false),
@@ -622,6 +625,17 @@ void Widget::setHighlighted(bool highlight)
     }
 }
 
+void Widget::cancelTouchByOwner(int touchId)
+{
+    if (_touchId != touchId)
+    {
+        return;
+    }
+    _touchCancelled = true;
+    setHighlighted(false);
+    cancelUpEvent();
+}
+
 void Widget::setBright(bool bright)
 {
     _bright = bright;
@@ -761,6 +775,9 @@ bool Widget::isSwallowTouches()const
 bool Widget::onTouchBegan(Touch *touch, Event* /*unusedEvent*/)
 {
     _hitted = false;
+    _touchCancelled = false;
+    _touchOwned = false;
+    _touchId = touch->getID();
     if (isVisible() && isEnabled() && isAncestorsEnabled() && isAncestorsVisible(this) )
     {
         _touchBeganPosition = touch->getLocation();
@@ -775,6 +792,7 @@ bool Widget::onTouchBegan(Touch *touch, Event* /*unusedEvent*/)
     }
     if (!_hitted)
     {
+        _touchId = -1;
         return false;
     }
     setHighlighted(true);
@@ -804,6 +822,11 @@ void Widget::propagateTouchEvent(cocos2d::ui::Widget::TouchEventType event, coco
 
 void Widget::onTouchMoved(Touch *touch, Event* /*unusedEvent*/)
 {
+    if (_touchOwned)
+    {
+        return;
+    }
+
     _touchMovePosition = touch->getLocation();
 
     setHighlighted(hitTest(_touchMovePosition, _hittedByCamera, nullptr));
@@ -831,8 +854,11 @@ void Widget::onTouchEnded(Touch *touch, Event* /*unusedEvent*/)
         this->propagateTouchEvent(TouchEventType::ENDED, this, touch);
     }
 
-    bool highlight = _highlight;
+    bool highlight = _highlight && !_touchCancelled && !_touchOwned;
     setHighlighted(false);
+    _touchCancelled = false;
+    _touchOwned = false;
+    _touchId = -1;
 
     if (highlight)
     {
@@ -855,6 +881,9 @@ void Widget::onTouchCancelled(Touch* touch, Event* /*unusedEvent*/)
     }
     
     setHighlighted(false);
+    _touchCancelled = false;
+    _touchOwned = false;
+    _touchId = -1;
     cancelUpEvent();
 }
 

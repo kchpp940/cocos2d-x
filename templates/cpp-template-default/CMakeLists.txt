@@ -37,9 +37,6 @@ endif()
 
 if(NOT DEFINED BUILD_ENGINE_DONE) # to test HelloCpp into root project
     set(COCOS2DX_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cocos2d)
-    if(NOT EXISTS ${COCOS2DX_ROOT_PATH})
-        set(COCOS2DX_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-    endif()
     set(CMAKE_MODULE_PATH ${COCOS2DX_ROOT_PATH}/cmake/Modules/)
 
     include(CocosBuildSet)
@@ -71,7 +68,7 @@ if(ANDROID)
     # change APP_NAME to the share library name for Android, it's value depend on AndroidManifest.xml
     set(APP_NAME MyGame)
     list(APPEND GAME_SOURCE
-         proj.android/app/jni/main.cpp
+         proj.android/app/jni/hellocpp/main.cpp
          )
 elseif(LINUX)
     list(APPEND GAME_SOURCE
@@ -137,14 +134,6 @@ target_include_directories(${APP_NAME}
         PRIVATE Classes
         PRIVATE ${COCOS2DX_ROOT_PATH}/cocos/audio/include/
 )
-
-# apply Android-specific dependencies from unified configuration
-if(ANDROID)
-    apply_android_platform_dependencies(${APP_NAME})
-    foreach(module ${ANDROID_MODULES_ENABLED})
-        apply_android_module_dependencies(${APP_NAME} ${module})
-    endforeach()
-endif()
 
 # mark app resources
 setup_cocos_app_config(${APP_NAME})

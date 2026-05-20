@@ -224,6 +224,43 @@ public:
     void setHighlighted(bool highlight);
 
     /**
+     * Cancels the touch handling by the owner (parent scroll container).
+     * This method is called when a parent scroll container takes over touch ownership
+     * and cancels the child's touch processing. It sets the _touchCancelled flag,
+     * cancels highlight, and dispatches cancelUpEvent.
+     *
+     * @param touchId The touch ID to cancel. Only cancels if the widget's current
+     *                touch ID matches, preventing cross-touch interference.
+     */
+    void cancelTouchByOwner(int touchId);
+
+    /**
+     * Checks whether the touch has been cancelled by an owner (parent scroll container).
+     * @return true if the touch was cancelled, false otherwise.
+     */
+    bool isTouchCancelled() const { return _touchCancelled; }
+
+    /**
+     * Sets whether this widget's touch has been taken over by an owner (parent scroll container).
+     * When set to true, the widget will skip processing move/end events and won't fire click/select.
+     *
+     * @param owned true if the touch has been taken over, false otherwise.
+     */
+    void setTouchOwned(bool owned) { _touchOwned = owned; }
+
+    /**
+     * Checks whether this widget's touch has been taken over by an owner.
+     * @return true if the touch has been taken over, false otherwise.
+     */
+    bool isTouchOwned() const { return _touchOwned; }
+
+    /**
+     * Gets the current touch ID tracked by this widget.
+     * @return The touch ID, or -1 if no touch is being tracked.
+     */
+    int getTouchId() const { return _touchId; }
+
+    /**
      * Gets the left boundary position of this widget in parent's coordination system.
      * @return The left boundary position of this widget.
      */
@@ -815,6 +852,9 @@ protected:
     Vec2 _positionPercent;
 
     bool _hitted;
+    bool _touchCancelled;
+    bool _touchOwned;
+    int _touchId;
     // weak reference of the camera which made the widget passed the hit test when response touch begin event
     // it's useful in the next touch move/end events
     const Camera *_hittedByCamera;

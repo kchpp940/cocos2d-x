@@ -223,6 +223,15 @@ void PageView::handlePressLogic(Touch *touch)
     }
 }
 
+void PageView::handleMoveLogic(Touch *touch)
+{
+    ListView::handleMoveLogic(touch);
+    if (_scrolling && _touchId == touch->getID())
+    {
+        requestTouchOwnership(touch->getID());
+    }
+}
+
 void PageView::handleReleaseLogic(Touch *touch)
 {
     // Use `ScrollView` method in order to avoid `startMagneticScroll()` by `ListView`.
@@ -232,6 +241,9 @@ void PageView::handleReleaseLogic(Touch *touch)
     {
         return;
     }
+    
+    requestTouchOwnership(touch->getID());
+    
     Vec2 touchMoveVelocity = flattenVectorByDirection(calculateTouchMoveVelocity());
 
     static const float INERTIA_THRESHOLD = 500;

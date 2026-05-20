@@ -1,9 +1,4 @@
 include ':libcocos2dx'
-def cocos2dxDir = new File(settingsDir, '../cocos2d')
-if (!cocos2dxDir.exists()) {
-    cocos2dxDir = new File(settingsDir, '../../..')
-}
-project(':libcocos2dx').projectDir = new File(cocos2dxDir, 'cocos/platform/android/libcocos2dx')
+project(':libcocos2dx').projectDir = new File(settingsDir, '../cocos2d/cocos/platform/android/libcocos2dx')
 include ':HelloCpp'
 project(':HelloCpp').projectDir = new File(settingsDir, 'app')
-rootProject.name = "HelloCpp"

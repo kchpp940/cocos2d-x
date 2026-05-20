@@ -123,22 +123,5 @@ endfunction()
         target_compile_options(${target}
             PUBLIC /MP
         )
-    elseif(ANDROID)
-        target_compile_options(${target}
-            PUBLIC -fexceptions
-            PUBLIC -frtti
-            PUBLIC -fsigned-char
-        )
-    elseif(APPLE)
-        target_compile_options(${target}
-            PUBLIC -fexceptions
-            PUBLIC -frtti
-        )
-    elseif(LINUX)
-        target_compile_options(${target}
-            PUBLIC -fexceptions
-            PUBLIC -frtti
-            PUBLIC -fsigned-char
-        )
     endif()
  endfunction()
