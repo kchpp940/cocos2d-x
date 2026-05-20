@@ -32,7 +32,6 @@ THE SOFTWARE.
 #include <stack>
 #include <cctype>
 #include <list>
-#include <algorithm>
 
 #include "renderer/CCTexture2D.h"
 #include "base/ccMacros.h"
@@ -43,20 +42,12 @@ THE SOFTWARE.
 #include "base/ccUtils.h"
 #include "base/CCNinePatchImageParser.h"
 #include "renderer/backend/Device.h"
-#include "2d/CCSpriteFrameCache.h"
 //#include "renderer/backend/StringUtils.h"
 
 
 using namespace std;
 
 NS_CC_BEGIN
-
-TextureLoadToken* TextureLoadToken::create(const std::string& texturePath)
-{
-    auto* token = new (std::nothrow) TextureLoadToken(texturePath);
-    token->autorelease();
-    return token;
-}
 
 std::string TextureCache::s_etc1AlphaFileSuffix = "@alpha";
 
@@ -97,50 +88,21 @@ std::string TextureCache::getDescription() const
 struct TextureCache::AsyncStruct
 {
 public:
-    struct CallbackEntry
-    {
-        std::function<void(Texture2D*)> callback;
-        TextureLoadToken* token;
-        
-        CallbackEntry(const std::function<void(Texture2D*)>& cb, TextureLoadToken* tok)
-            : callback(cb), token(tok)
-        {
-            if (token) token->retain();
-        }
-        
-        ~CallbackEntry()
-        {
-            if (token) token->release();
-        }
-    };
-    
-    AsyncStruct(const std::string& fn, const std::string& key)
-      : filename(fn), callbackKey(key),
+    AsyncStruct
+    ( const std::string& fn,const std::function<void(Texture2D*)>& f,
+      const std::string& key )
+      : filename(fn), callback(f),callbackKey( key ),
         pixelFormat(Texture2D::getDefaultAlphaPixelFormat()),
         loadSuccess(false)
     {}
-    
-    ~AsyncStruct()
-    {
-        for (auto* entry : callbacks)
-        {
-            delete entry;
-        }
-        callbacks.clear();
-    }
-
-    void addCallback(const std::function<void(Texture2D*)>& callback, TextureLoadToken* token)
-    {
-        callbacks.push_back(new CallbackEntry(callback, token));
-    }
 
     std::string filename;
+    std::function<void(Texture2D*)> callback;
     std::string callbackKey;
     Image image;
     Image imageAlpha;
     backend::PixelFormat pixelFormat;
     bool loadSuccess;
-    std::vector<CallbackEntry*> callbacks;
 };
 
 /**
@@ -232,17 +194,6 @@ void TextureCache::addImageAsync(const std::string &path, const std::function<vo
         return;
     }
 
-    // check if there is already an async request for the same file
-    // if yes, add callback to the existing request
-    for (const auto& asyncStruct : _asyncStructQueue)
-    {
-        if (asyncStruct->filename == fullpath)
-        {
-            asyncStruct->addCallback(callback, nullptr);
-            return;
-        }
-    }
-
     // lazy init
     if (_loadingThread == nullptr)
     {
@@ -259,95 +210,14 @@ void TextureCache::addImageAsync(const std::string &path, const std::function<vo
     ++_asyncRefCount;
 
     // generate async struct
-    AsyncStruct *data = new (std::nothrow) AsyncStruct(fullpath, callbackKey);
-    data->addCallback(callback, nullptr);
+    AsyncStruct *data =
+      new (std::nothrow) AsyncStruct(fullpath, callback, callbackKey);
     
     // add async struct into queue
     _asyncStructQueue.push_back(data);
     std::unique_lock<std::mutex> ul(_requestMutex);
     _requestQueue.push_back(data);
     _sleepCondition.notify_one();
-}
-
-TextureCache::AsyncStruct* TextureCache::findAsyncStruct(const std::string& callbackKey)
-{
-    for (auto it = _asyncStructQueue.begin(); it != _asyncStructQueue.end(); ++it)
-    {
-        if ((*it)->callbackKey == callbackKey)
-        {
-            return *it;
-        }
-    }
-    return nullptr;
-}
-
-void TextureCache::eraseAsyncStruct(AsyncStruct* asyncStruct)
-{
-    if (asyncStruct == nullptr)
-        return;
-
-    bool foundInRequestQueue = false;
-    {
-        std::unique_lock<std::mutex> ul(_requestMutex);
-        auto it = std::find(_requestQueue.begin(), _requestQueue.end(), asyncStruct);
-        if (it != _requestQueue.end())
-        {
-            _requestQueue.erase(it);
-            foundInRequestQueue = true;
-        }
-    }
-
-    if (foundInRequestQueue)
-    {
-        auto it = std::find(_asyncStructQueue.begin(), _asyncStructQueue.end(), asyncStruct);
-        if (it != _asyncStructQueue.end())
-        {
-            _asyncStructQueue.erase(it);
-        }
-        
-        for (auto* entry : asyncStruct->callbacks)
-        {
-            if (entry->token)
-            {
-                entry->token->cancel();
-            }
-        }
-        
-        delete asyncStruct;
-        --_asyncRefCount;
-
-        if (0 == _asyncRefCount)
-        {
-            Director::getInstance()->getScheduler()->unschedule(CC_SCHEDULE_SELECTOR(TextureCache::addImageAsyncCallBack), this);
-        }
-        return;
-    }
-
-    {
-        std::unique_lock<std::mutex> ul(_responseMutex);
-        auto it = std::find(_responseQueue.begin(), _responseQueue.end(), asyncStruct);
-        if (it != _responseQueue.end())
-        {
-            for (auto* entry : asyncStruct->callbacks)
-            {
-                if (entry->token)
-                {
-                    entry->token->cancel();
-                }
-                entry->callback = nullptr;
-            }
-            return;
-        }
-    }
-
-    for (auto* entry : asyncStruct->callbacks)
-    {
-        if (entry->token)
-        {
-            entry->token->cancel();
-        }
-        entry->callback = nullptr;
-    }
 }
 
 void TextureCache::unbindImageAsync(const std::string& callbackKey)
@@ -357,10 +227,12 @@ void TextureCache::unbindImageAsync(const std::string& callbackKey)
         return;
     }
 
-    AsyncStruct* asyncStruct = findAsyncStruct(callbackKey);
-    if (asyncStruct)
+    for (auto& asyncStruct : _asyncStructQueue)
     {
-        eraseAsyncStruct(asyncStruct);
+        if (asyncStruct->callbackKey == callbackKey)
+        {
+            asyncStruct->callback = nullptr;
+        }
     }
 }
 
@@ -369,125 +241,12 @@ void TextureCache::unbindAllImageAsync()
     if (_asyncStructQueue.empty())
     {
         return;
-    }
 
-    std::deque<AsyncStruct*> toRemove;
+    }
     for (auto& asyncStruct : _asyncStructQueue)
     {
-        toRemove.push_back(asyncStruct);
+        asyncStruct->callback = nullptr;
     }
-
-    for (auto& asyncStruct : toRemove)
-    {
-        eraseAsyncStruct(asyncStruct);
-    }
-}
-
-TextureLoadToken* TextureCache::addImageAsyncWithToken(const std::string &filepath, const TextureLoadCallback& callback)
-{
-    Texture2D *texture = nullptr;
-
-    std::string fullpath = FileUtils::getInstance()->fullPathForFilename(filepath);
-
-    auto it = _textures.find(fullpath);
-    if (it != _textures.end())
-        texture = it->second;
-
-    auto* token = TextureLoadToken::create(fullpath);
-    token->retain();
-
-    if (texture != nullptr)
-    {
-        token->setTexture(texture);
-        if (callback) callback(texture, token);
-        token->autorelease();
-        return token;
-    }
-
-    if (fullpath.empty() || !FileUtils::getInstance()->isFileExist(fullpath)) {
-        if (callback) callback(nullptr, token);
-        token->autorelease();
-        return token;
-    }
-
-    for (const auto& asyncStruct : _asyncStructQueue)
-    {
-        if (asyncStruct->filename == fullpath)
-        {
-            asyncStruct->addCallback(
-                [callback, token](Texture2D* tex) {
-                    if (token->isCancelled())
-                    {
-                        return;
-                    }
-                    if (tex)
-                    {
-                        token->setTexture(tex);
-                    }
-                    if (callback) callback(tex, token);
-                },
-                token
-            );
-            token->autorelease();
-            return token;
-        }
-    }
-
-    if (_loadingThread == nullptr)
-    {
-        _needQuit = false;
-        _loadingThread = new (std::nothrow) std::thread(&TextureCache::loadImage, this);
-    }
-
-    if (0 == _asyncRefCount)
-    {
-        Director::getInstance()->getScheduler()->schedule(CC_SCHEDULE_SELECTOR(TextureCache::addImageAsyncCallBack), this, 0, false);
-    }
-
-    ++_asyncRefCount;
-
-    AsyncStruct *data = new (std::nothrow) AsyncStruct(fullpath, fullpath);
-    data->addCallback(
-        [callback, token](Texture2D* tex) {
-            if (token->isCancelled())
-            {
-                return;
-            }
-            if (tex)
-            {
-                token->setTexture(tex);
-            }
-            if (callback) callback(tex, token);
-        },
-        token
-    );
-    
-    _asyncStructQueue.push_back(data);
-    std::unique_lock<std::mutex> ul(_requestMutex);
-    _requestQueue.push_back(data);
-    _sleepCondition.notify_one();
-
-    token->autorelease();
-    return token;
-}
-
-TextureLoadToken* TextureCache::getPendingLoadToken(const std::string& filepath) const
-{
-    std::string fullpath = FileUtils::getInstance()->fullPathForFilename(filepath);
-    for (const auto& asyncStruct : _asyncStructQueue)
-    {
-        if (asyncStruct->filename == fullpath)
-        {
-            for (const auto* entry : asyncStruct->callbacks)
-            {
-                if (entry->token && !entry->token->isCancelled())
-                {
-                    return entry->token;
-                }
-            }
-        }
-    }
-    return nullptr;
 }
 
 void TextureCache::loadImage()
@@ -568,24 +327,6 @@ void TextureCache::addImageAsyncCallBack(float /*dt*/)
         }
         else
         {
-            bool hasValidCallback = false;
-            for (const auto* entry : asyncStruct->callbacks)
-            {
-                if (!entry->token || !entry->token->isCancelled())
-                {
-                    hasValidCallback = true;
-                    break;
-                }
-            }
-            
-            if (!hasValidCallback)
-            {
-                delete asyncStruct;
-                --_asyncRefCount;
-                texture = nullptr;
-                continue;
-            }
-
             // convert image to texture
             if (asyncStruct->loadSuccess)
             {
@@ -620,17 +361,10 @@ void TextureCache::addImageAsyncCallBack(float /*dt*/)
             }
         }
 
-        // call all callback functions, filtering by token state
-        for (auto* entry : asyncStruct->callbacks)
+        // call callback function
+        if (asyncStruct->callback)
         {
-            if (entry->token && entry->token->isCancelled())
-            {
-                continue;
-            }
-            if (entry->callback)
-            {
-                entry->callback(texture);
-            }
+            (asyncStruct->callback)(texture);
         }
 
         // release the asyncStruct
@@ -811,18 +545,9 @@ bool TextureCache::reloadTexture(const std::string& fileName)
 
 // TextureCache - Remove
 
-void TextureCache::removeTextureHelper(Texture2D* texture)
-{
-    if (texture)
-    {
-        SpriteFrameCache::getInstance()->removeSpriteFramesFromTexture(texture);
-    }
-}
-
 void TextureCache::removeAllTextures()
 {
     for (auto& texture : _textures) {
-        removeTextureHelper(texture.second);
         texture.second->release();
     }
     _textures.clear();
@@ -835,7 +560,6 @@ void TextureCache::removeUnusedTextures()
         if (tex->getReferenceCount() == 1) {
             CCLOG("cocos2d: TextureCache: removing unused texture: %s", it->first.c_str());
 
-            removeTextureHelper(tex);
             tex->release();
             it = _textures.erase(it);
         }
@@ -855,7 +579,6 @@ void TextureCache::removeTexture(Texture2D* texture)
 
     for (auto it = _textures.cbegin(); it != _textures.cend(); /* nothing */) {
         if (it->second == texture) {
-            removeTextureHelper(texture);
             it->second->release();
             it = _textures.erase(it);
             break;
@@ -876,7 +599,6 @@ void TextureCache::removeTextureForKey(const std::string &textureKeyName)
     }
 
     if (it != _textures.end()) {
-        removeTextureHelper(it->second);
         it->second->release();
         _textures.erase(it);
     }

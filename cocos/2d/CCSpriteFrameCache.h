@@ -34,7 +34,6 @@ THE SOFTWARE.
 #include <set>
 #include <unordered_map>
 #include <string>
-#include <functional>
 #include "2d/CCSpriteFrame.h"
 #include "base/CCRef.h"
 #include "base/CCValue.h"
@@ -45,7 +44,6 @@ NS_CC_BEGIN
 class Sprite;
 class Texture2D;
 class PolygonInfo;
-class TextureLoadToken;
 
 /**
  * @addtogroup _2d
@@ -122,7 +120,6 @@ protected:
 
         inline SpriteFrame *at(const std::string &frame);
         inline Map<std::string, SpriteFrame*>& getSpriteFrames();
-        inline const Map<std::string, SpriteFrame*>& getSpriteFrames() const;
 
         void markPlistFull(const std::string &plist, bool full) { _isPlistFull[plist] = full; }
         bool isPlistFull(const std::string &plist) const
@@ -276,40 +273,6 @@ public:
     SpriteFrame* getSpriteFrameByName(const std::string& name);
 
     bool reloadTexture(const std::string& plist);
-
-    /** Asynchronously add sprite frames from a plist file with token support.
-     *  The token can be used to cancel the loading or track its state.
-     *  When cancelled, the callback will not be invoked and SpriteFrames will not be created.
-     *  @param plist Plist file name.
-     *  @param callback Callback invoked when loading completes or fails.
-     *  @return A TextureLoadToken for tracking and cancellation.
-     */
-    TextureLoadToken* addSpriteFramesWithFileAsync(const std::string& plist, 
-        const std::function<void(bool, TextureLoadToken*)>& callback);
-
-    /** Asynchronously add sprite frames from a plist file with explicit texture.
-     *  @param plist Plist file name.
-     *  @param textureFileName Texture file name.
-     *  @param callback Callback invoked when loading completes or fails.
-     *  @return A TextureLoadToken for tracking and cancellation.
-     */
-    TextureLoadToken* addSpriteFramesWithFileAsync(const std::string& plist, 
-        const std::string& textureFileName,
-        const std::function<void(bool, TextureLoadToken*)>& callback);
-
-    /** Get all sprite frames that use a specific texture.
-     *  @param texture The texture to search for.
-     *  @return Vector of sprite frame names that use the texture.
-     */
-    std::vector<std::string> getSpriteFramesUsingTexture(Texture2D* texture) const;
-
-    /** Rollback sprite frames created by a specific asynchronous load.
-     *  Removes only the frames that were registered during this load,
-     *  without affecting other frames sharing the same plist or texture.
-     *  @param token The load token identifying which frames to remove.
-     *  @return Number of sprite frames removed.
-     */
-    size_t rollbackAsyncLoad(TextureLoadToken* token);
 
 protected:
     // MARMALADE: Made this protected not private, as deriving from this class is pretty useful

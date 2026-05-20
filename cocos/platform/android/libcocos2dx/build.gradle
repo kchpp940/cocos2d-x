@@ -1,5 +1,9 @@
 apply plugin: 'com.android.library'
 
+apply from: '../AndroidDependencies.gradle'
+
+def androidDeps = loadAndroidDependencies(project, file('../android-dependencies.json'))
+
 android {
     compileSdkVersion PROP_COMPILE_SDK_VERSION.toInteger()
 
@@ -21,6 +25,16 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+androidDeps.androidPermissions.each { permission ->
+    project.logger.quiet("  Required permission: ${permission}")
+}
+
+androidDeps.androidManifestAttributes.each { section, attrs ->
+    attrs.each { key, value ->
+        project.logger.quiet("  Manifest attribute: ${section} -> ${key} = ${value}")
     }
 }
 

@@ -2,6 +2,19 @@ import org.gradle.internal.os.OperatingSystem
 
 apply plugin: 'com.android.application'
 
+def getCocos2dRoot() {
+    def rootDir = new File(projectDir, "../../cocos2d")
+    if (!rootDir.exists()) {
+        rootDir = new File(projectDir, "../../../..")
+    }
+    return rootDir.absolutePath
+}
+
+def COCOS2DX_ROOT = getCocos2dRoot()
+apply from: "${COCOS2DX_ROOT}/cocos/platform/android/AndroidDependencies.gradle"
+
+def androidDeps = loadAndroidDependencies(project, "${COCOS2DX_ROOT}/cocos/platform/android/android-dependencies.json")
+
 android {
     compileSdkVersion PROP_COMPILE_SDK_VERSION.toInteger()
 
@@ -15,8 +28,8 @@ android {
         externalNativeBuild {
             cmake {
                 targets 'MyGame'
-                arguments "-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE"
-                cppFlags "-frtti -fexceptions -fsigned-char"
+                arguments androidDeps.platform.cmakeArguments + ["-DCMAKE_FIND_ROOT_PATH="]
+                cppFlags androidDeps.platform.cppFlags
             }
         }
 
@@ -30,7 +43,7 @@ android {
         java.srcDir "src"
         res.srcDir "res"
         manifest.srcFile "AndroidManifest.xml"
-        assets.srcDir "../../Resources"
+        assets.srcDir "assets"
     }
 
     externalNativeBuild {
@@ -73,18 +86,15 @@ android {
 }
 
 android.applicationVariants.all { variant ->
-    def project_root_folder = "${projectDir}/../.."
-    def dest_assets_folder = "${projectDir}/assets"
 
-    // delete previous files first
-    delete dest_assets_folder
+    delete "${projectDir}/assets"
+    
     def targetName = variant.name.capitalize()
     def copyTaskName = "copy${targetName}ResourcesToAssets"
-    
     tasks.register(copyTaskName) {
         copy {
-            from "${buildDir}/../../../Resources"
-            into "${buildDir}/intermediates/assets/${variant.dirName}"
+            from "${projectDir}/../../Resources"
+            into "${projectDir}/assets"
             exclude "**/*.gz"
         }
     }

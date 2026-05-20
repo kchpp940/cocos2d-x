@@ -1,0 +1,143 @@
+
+// AndroidDependencies.gradle
+// Unified Android module dependency loader for Gradle
+// Reads Android-specific configuration from android-dependencies.json
+// Does NOT replace module CMakeLists.txt, only handles manifest and NDK configuration
+
+import groovy.json.JsonSlurper
+
+def loadAndroidDependencies(project, dependenciesFile) {
+    if (!new File(dependenciesFile).exists()) {
+        project.logger.warn("Android dependencies file not found: ${dependenciesFile}")
+        return [
+            modules: [:],
+            platform: [
+                coreLibraries: [],
+                compileOptions: [],
+                cppFlags: [],
+                cmakeArguments: []
+            ],
+            androidPermissions: [],
+            androidManifestAttributes: [:]
+        ]
+    }
+
+    def json = new JsonSlurper().parseText(new File(dependenciesFile).text)
+
+    def result = [
+        modules: [:],
+        platform: [
+            coreLibraries: [],
+            compileOptions: [],
+            cppFlags: [],
+            cmakeArguments: []
+        ],
+        androidPermissions: [],
+        androidManifestAttributes: [:]
+    ]
+
+    json.modules.each { moduleName, moduleData ->
+        if (moduleData.enabled) {
+            result.modules[moduleName] = [
+                systemLibraries: moduleData.system_libraries ?: [],
+                includeDirectories: moduleData.include_directories ?: [],
+                compileDefinitions: moduleData.compile_definitions ?: []
+            ]
+
+            if (moduleData.system_libraries) {
+                moduleData.system_libraries.each { lib ->
+                    if (!result.platform.coreLibraries.contains(lib)) {
+                        result.platform.coreLibraries.add(lib)
+                    }
+                }
+            }
+
+            if (moduleData.android_permissions) {
+                moduleData.android_permissions.each { perm ->
+                    if (!result.androidPermissions.contains(perm)) {
+                        result.androidPermissions.add(perm)
+                    }
+                }
+            }
+
+            if (moduleData.android_manifest_attributes) {
+                moduleData.android_manifest_attributes.each { key, value ->
+                    if (!result.androidManifestAttributes.containsKey(key)) {
+                        result.androidManifestAttributes[key] = [:]
+                    }
+                    value.each { attrKey, attrValue ->
+                        result.androidManifestAttributes[key][attrKey] = attrValue
+                    }
+                }
+            }
+        }
+    }
+
+    if (json.platform) {
+        if (json.platform.core_libraries) {
+            json.platform.core_libraries.each { lib ->
+                if (!result.platform.coreLibraries.contains(lib)) {
+                    result.platform.coreLibraries.add(lib)
+                }
+            }
+        }
+        if (json.platform.compile_options) {
+            result.platform.compileOptions.addAll(json.platform.compile_options)
+        }
+        if (json.platform.cpp_flags) {
+            result.platform.cppFlags.addAll(json.platform.cpp_flags)
+        }
+        if (json.platform.cmake_arguments) {
+            result.platform.cmakeArguments.addAll(json.platform.cmake_arguments)
+        }
+        if (json.platform.compile_definitions) {
+            json.platform.compile_definitions.each { def ->
+                if (!result.platform.compileOptions.contains("-D${def}")) {
+                    result.platform.compileOptions.add("-D${def}")
+                }
+            }
+        }
+    }
+
+    project.logger.quiet("Android dependencies loaded from: ${dependenciesFile}")
+    project.logger.quiet("  Enabled modules: ${result.modules.keySet()}")
+    project.logger.quiet("  System libraries: ${result.platform.coreLibraries}")
+    project.logger.quiet("  CMake arguments: ${result.platform.cmakeArguments}")
+
+    return result
+}
+
+def applyAndroidDependenciesToProject(project, androidDependencies) {
+    def enabledModules = androidDependencies.modules.keySet().join(', ')
+    project.logger.quiet("Applying Android dependencies to project: ${project.name}, modules: ${enabledModules}")
+
+    if (project.hasProperty('android')) {
+        project.android.defaultConfig {
+            externalNativeBuild {
+                cmake {
+                    if (androidDependencies.platform.cmakeArguments) {
+                        arguments androidDependencies.platform.cmakeArguments
+                    }
+                    if (androidDependencies.platform.cppFlags) {
+                        cppFlags androidDependencies.platform.cppFlags
+                    }
+                }
+            }
+        }
+
+        androidDependencies.androidPermissions.each { permission ->
+            project.logger.quiet("  Required permission: ${permission}")
+        }
+
+        androidDependencies.androidManifestAttributes.each { section, attrs ->
+            attrs.each { key, value ->
+                project.logger.quiet("  Manifest attribute: ${section} -> ${key} = ${value}")
+            }
+        }
+    }
+}
+
+ext {
+    loadAndroidDependencies = this.&loadAndroidDependencies
+    applyAndroidDependenciesToProject = this.&applyAndroidDependenciesToProject
+}

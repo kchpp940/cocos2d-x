@@ -3,7 +3,9 @@ if(ANDROID)
         network/CCDownloader-android.h
         )
     set(COCOS_NETWORK_SRC
+        network/HttpClient.cpp
         network/HttpClient-android.cpp
+        network/HttpCookie.cpp
         network/SocketIO.cpp
         network/WebSocket.cpp
         network/CCDownloader.cpp
