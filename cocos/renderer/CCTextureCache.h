@@ -36,6 +36,8 @@ THE SOFTWARE.
 #include <string>
 #include <unordered_map>
 #include <functional>
+#include <atomic>
+#include <memory>
 
 #include "base/CCRef.h"
 #include "renderer/CCTexture2D.h"
@@ -46,6 +48,61 @@ THE SOFTWARE.
 #endif
 
 NS_CC_BEGIN
+
+class TextureLoadToken;
+using TextureLoadTokenPtr = std::shared_ptr<TextureLoadToken>;
+
+/** @class TextureLoadToken
+ *  @brief Lightweight handle for tracking and canceling asynchronous texture load requests.
+ *
+ *  This token is used to:
+ *  - Track whether an asynchronous load request has been cancelled
+ *  - Bind multiple callbacks to the same load request
+ *  - Safely cancel loads when scenes are destroyed
+ *  - Prevent stale callbacks from modifying already-destroyed objects
+ */
+class CC_DLL TextureLoadToken : public Ref
+{
+public:
+    static TextureLoadToken* create(const std::string& texturePath);
+    
+    const std::string& getTexturePath() const { return _texturePath; }
+    bool isCancelled() const { return _cancelled.load(std::memory_order_acquire); }
+    bool isValid() const { return !_cancelled.load(std::memory_order_acquire); }
+    
+    void cancel() { _cancelled.store(true, std::memory_order_release); }
+    
+    void setTexture(Texture2D* texture) { _texture = texture; }
+    Texture2D* getTexture() const { return _texture; }
+    
+    void addCreatedSpriteFrame(const std::string& frameName) { _createdSpriteFrames.push_back(frameName); }
+    const std::vector<std::string>& getCreatedSpriteFrames() const { return _createdSpriteFrames; }
+    
+    void addCreatedAnimation(const std::string& animName) { _createdAnimations.push_back(animName); }
+    const std::vector<std::string>& getCreatedAnimations() const { return _createdAnimations; }
+    
+    void setPlistPath(const std::string& plist) { _plistPath = plist; }
+    const std::string& getPlistPath() const { return _plistPath; }
+    
+    void setUserData(void* data) { _userData = data; }
+    void* getUserData() const { return _userData; }
+    
+private:
+    explicit TextureLoadToken(const std::string& path)
+        : _texturePath(path)
+        , _cancelled(false)
+        , _texture(nullptr)
+        , _userData(nullptr)
+    {}
+    
+    std::string _texturePath;
+    std::string _plistPath;
+    std::atomic<bool> _cancelled;
+    Texture2D* _texture;
+    void* _userData;
+    std::vector<std::string> _createdSpriteFrames;
+    std::vector<std::string> _createdAnimations;
+};
 
 /**
  * @addtogroup _2d
@@ -62,7 +119,11 @@ NS_CC_BEGIN
 */
 class CC_DLL TextureCache : public Ref
 {
+protected:
+    struct AsyncStruct;
+    
 public:
+    using TextureLoadCallback = std::function<void(Texture2D*, TextureLoadToken*)>;
     // ETC1 ALPHA supports.
     static void setETC1AlphaFileSuffix(const std::string& suffix);
     static std::string getETC1AlphaFileSuffix();
@@ -107,6 +168,19 @@ public:
     
     void addImageAsync(const std::string &path, const std::function<void(Texture2D*)>& callback, const std::string& callbackKey );
 
+    /** Returns a Texture2D object given a file image with token support.
+    * The token tracks the loading state and allows safe cancellation.
+    * @param filepath The file path.
+    * @param callback A callback function with token parameter.
+    * @return A TextureLoadToken for tracking and cancellation.
+    */
+    virtual TextureLoadToken* addImageAsyncWithToken(const std::string &filepath, const TextureLoadCallback& callback);
+
+    /** Get the load token for a pending async load.
+     *  Returns nullptr if there is no pending load for this path.
+     */
+    TextureLoadToken* getPendingLoadToken(const std::string& filepath) const;
+
     /** Unbind a specified bound image asynchronous callback.
      * In the case an object who was bound to an image asynchronous callback was destroyed before the callback is invoked,
      * the object always need to unbind this callback manually.
@@ -119,6 +193,11 @@ public:
      * @since v3.1
      */
     virtual void unbindAllImageAsync();
+
+    /** Cancel all pending loads for a specific texture path.
+     *  This will mark all tokens for this path as cancelled.
+     */
+    void cancelTextureLoads(const std::string& filepath);
 
     /** Returns a Texture2D object given an Image.
     * If the image was not previously loaded, it will create a new Texture2D object and it will return it.
@@ -202,10 +281,11 @@ private:
     void addImageAsyncCallBack(float dt);
     void loadImage();
     void parseNinePatchImage(Image* image, Texture2D* texture, const std::string& path);
+    void removeTextureHelper(Texture2D* texture);
+    AsyncStruct* findAsyncStruct(const std::string& callbackKey);
+    void eraseAsyncStruct(AsyncStruct* asyncStruct);
 public:
 protected:
-    struct AsyncStruct;
-    
     std::thread* _loadingThread;
 
     std::deque<AsyncStruct*> _asyncStructQueue;

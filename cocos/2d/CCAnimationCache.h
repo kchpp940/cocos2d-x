@@ -39,6 +39,7 @@ NS_CC_BEGIN
 
 
 class Animation;
+class TextureLoadToken;
 
 /**
  * @addtogroup _2d
@@ -115,6 +116,27 @@ public:
      * @param plist An animation from a plist file.
      */
     void addAnimationsWithFile(const std::string& plist);
+
+    /** Asynchronously add animations from a plist file with token support.
+     *  The token is shared with the underlying SpriteFrame load.
+     *  @param plist Animation plist file name.
+     *  @param callback Callback invoked when loading completes or fails.
+     *  @return A TextureLoadToken for tracking and cancellation.
+     */
+    TextureLoadToken* addAnimationsWithFileAsync(const std::string& plist,
+        const std::function<void(bool, TextureLoadToken*)>& callback);
+
+    /** Get all animations that use a specific texture.
+     *  @param texture The texture to search for.
+     *  @return Vector of animation names that use the texture.
+     */
+    std::vector<std::string> getAnimationsUsingTexture(Texture2D* texture) const;
+
+    /** Rollback animations created by a specific asynchronous load.
+     *  @param token The load token identifying which animations to remove.
+     *  @return Number of animations removed.
+     */
+    size_t rollbackAsyncLoad(TextureLoadToken* token);
 
 private:
     void parseVersion1(const ValueMap& animations);

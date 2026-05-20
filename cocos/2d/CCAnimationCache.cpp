@@ -27,7 +27,13 @@ THE SOFTWARE.
 ****************************************************************************/
 #include "2d/CCAnimationCache.h"
 #include "2d/CCSpriteFrameCache.h"
+#include "2d/CCAnimation.h"
+#include "2d/CCSpriteFrame.h"
 #include "platform/CCFileUtils.h"
+#include "base/CCValue.h"
+#include "base/ccUtils.h"
+#include "renderer/CCTextureCache.h"
+#include "base/CCDirector.h"
 
 using namespace std;
 
@@ -241,5 +247,130 @@ void AnimationCache::addAnimationsWithFile(const std::string& plist)
     addAnimationsWithDictionary(dict,plist);
 }
 
+std::vector<std::string> AnimationCache::getAnimationsUsingTexture(Texture2D* texture) const
+{
+    std::vector<std::string> result;
+    
+    if (!texture)
+        return result;
+    
+    for (const auto& iter : _animations)
+    {
+        Animation* anim = iter.second;
+        if (!anim)
+            continue;
+        
+        bool usesTexture = false;
+        for (const auto& frameObj : anim->getFrames())
+        {
+            AnimationFrame* animFrame = dynamic_cast<AnimationFrame*>(frameObj);
+            if (animFrame)
+            {
+                SpriteFrame* spriteFrame = animFrame->getSpriteFrame();
+                if (spriteFrame && spriteFrame->getTexture() == texture)
+                {
+                    usesTexture = true;
+                    break;
+                }
+            }
+        }
+        
+        if (usesTexture)
+        {
+            result.push_back(iter.first);
+        }
+    }
+    
+    return result;
+}
+
+TextureLoadToken* AnimationCache::addAnimationsWithFileAsync(const std::string& plist,
+    const std::function<void(bool, TextureLoadToken*)>& callback)
+{
+    CCASSERT(!plist.empty(), "Invalid animation plist file name");
+    if (plist.empty()) {
+        if (callback) callback(false, nullptr);
+        return nullptr;
+    }
+    
+    std::string fullPath = FileUtils::getInstance()->fullPathForFilename(plist);
+    if (fullPath.empty())
+    {
+        log("AnimationCache::addAnimationsWithFileAsync error:%s not exist!", plist.c_str());
+        if (callback) callback(false, nullptr);
+        return nullptr;
+    }
+    
+    ValueMap dict = FileUtils::getInstance()->getValueMapFromFile(fullPath);
+    if (dict.empty())
+    {
+        log("AnimationCache::addAnimationsWithFileAsync error:%s is empty!", plist.c_str());
+        if (callback) callback(false, nullptr);
+        return nullptr;
+    }
+    
+    auto* token = TextureLoadToken::create(fullPath);
+    token->retain();
+    
+    ValueMap& metaDict = dict["properties"].asValueMap();
+    std::string relativePath = metaDict["spritesheet"].asString();
+    std::string spritesheetPath = FileUtils::getInstance()->fullPathFromRelativeFile(relativePath, plist);
+    
+    auto* spriteFrameCache = SpriteFrameCache::getInstance();
+    auto* spriteToken = spriteFrameCache->addSpriteFramesWithFileAsync(plist, spritesheetPath,
+        [this, dict, plist, callback](bool success, TextureLoadToken* spriteToken) {
+            if (success && spriteToken && spriteToken->isValid())
+            {
+                const ValueMap& animationsDict = dict.at("animations").asValueMap();
+                std::vector<std::string> animNames;
+                
+                for (auto iter = animationsDict.begin(); iter != animationsDict.end(); ++iter)
+                {
+                    animNames.push_back(iter->first);
+                }
+                
+                this->addAnimationsWithDictionary(dict, plist);
+                
+                for (const auto& animName : animNames)
+                {
+                    spriteToken->addCreatedAnimation(animName);
+                }
+                
+                if (callback) callback(true, spriteToken);
+            }
+            else if (spriteToken && spriteToken->isCancelled())
+            {
+                this->rollbackAsyncLoad(spriteToken);
+                if (callback) callback(false, spriteToken);
+            }
+            else
+            {
+                if (callback) callback(false, spriteToken);
+            }
+        });
+    
+    token->autorelease();
+    return spriteToken;
+}
+
+size_t AnimationCache::rollbackAsyncLoad(TextureLoadToken* token)
+{
+    if (!token)
+        return 0;
+    
+    size_t removed = 0;
+    const auto& animNames = token->getCreatedAnimations();
+    
+    for (const auto& animName : animNames)
+    {
+        if (_animations.find(animName) != _animations.end())
+        {
+            _animations.erase(animName);
+            removed++;
+        }
+    }
+    
+    return removed;
+}
 
 NS_CC_END

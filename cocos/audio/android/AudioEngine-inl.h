@@ -31,9 +31,6 @@
 #include <SLES/OpenSLES_Android.h>
 #include <string>
 #include <unordered_map>
-#include <mutex>
-#include <memory>
-#include <atomic>
 #include "base/CCRef.h"
 #include "base/ccUtils.h"
 
@@ -75,45 +72,10 @@ public:
     void preload(const std::string& filePath, const std::function<void(bool)>& callback);
 
     void setAudioFocusForAllPlayers(bool isFocus);
-
-    enum class EntryState
-    {
-        IDLE = 0,
-        PLAYING,
-        PAUSED,
-        STOPPING,
-        STOPPED,
-        OVER,
-        DESTROYED
-    };
-
-    struct AudioEntry
-    {
-        int audioID;
-        uint32_t generation;
-        std::atomic_bool isStopping;
-        std::atomic_bool isDestroyed;
-
-        AudioEntry()
-            : audioID(-1)
-            , generation(0)
-            , isStopping(false)
-            , isDestroyed(false)
-        {
-        }
-    };
-
 private:
+
     void onEnterBackground(EventCustom* event);
     void onEnterForeground(EventCustom* event);
-
-    uint32_t nextGeneration();
-
-    std::shared_ptr<AudioEntry> findEntry(int audioID);
-
-    void destroyEntry(int audioID, uint32_t generation);
-
-    void onPlayEvent(int audioID, uint32_t generation, IAudioPlayer::State playerState);
 
     // engine interfaces
     SLObjectItf _engineObject;
@@ -129,20 +91,12 @@ private:
     // UrlAudioPlayers which need to resumed while entering foreground
     std::unordered_map<int, IAudioPlayer*> _urlAudioPlayersNeedResume;
 
-    // AudioEntry state management (single source of truth for lifecycle)
-    std::unordered_map<int, std::shared_ptr<AudioEntry>> _audioEntries;
-
-    // Mutex for protecting shared containers
-    mutable std::mutex _mutex;
-
     AudioPlayerProvider* _audioPlayerProvider;
     EventListener* _onPauseListener;
     EventListener* _onResumeListener;
 
     int _audioIDIndex;
-
-    std::atomic<uint32_t> _nextGeneration;
-
+    
     bool _lazyInitLoop;
 };
 

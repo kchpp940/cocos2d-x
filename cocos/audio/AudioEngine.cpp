@@ -328,8 +328,9 @@ void AudioEngine::stop(int audioID)
 {
     auto it = _audioIDInfoMap.find(audioID);
     if (it != _audioIDInfoMap.end()){
-        it->second.state = AudioState::INITIALIZING;
         _audioEngineImpl->stop(audioID);
+
+        remove(audioID);
     }
 }
 
@@ -350,12 +351,16 @@ void AudioEngine::stopAll()
     if(!_audioEngineImpl){
         return;
     }
+    _audioEngineImpl->stopAll();
     auto itEnd = _audioIDInfoMap.end();
     for (auto it = _audioIDInfoMap.begin(); it != itEnd; ++it)
     {
-        it->second.state = AudioState::INITIALIZING;
+        if (it->second.profileHelper){
+            it->second.profileHelper->audioIDs.remove(it->first);
+        }
     }
-    _audioEngineImpl->stopAll();
+    _audioPathIDMap.clear();
+    _audioIDInfoMap.clear();
 }
 
 void AudioEngine::uncache(const std::string &filePath)
@@ -373,13 +378,19 @@ void AudioEngine::uncache(const std::string &filePath)
         
         for (int audioID : copiedIDs)
         {
+            _audioEngineImpl->stop(audioID);
+            
             auto itInfo = _audioIDInfoMap.find(audioID);
             if (itInfo != _audioIDInfoMap.end())
             {
-                itInfo->second.state = AudioState::INITIALIZING;
+                if (itInfo->second.profileHelper)
+                {
+                    itInfo->second.profileHelper->audioIDs.remove(audioID);
+                }
+                _audioIDInfoMap.erase(itInfo);
             }
-            _audioEngineImpl->stop(audioID);
         }
+        _audioPathIDMap.erase(filePath);
     }
 
     _audioEngineImpl->uncache(filePath);

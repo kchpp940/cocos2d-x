@@ -204,6 +204,11 @@ public:
      * @param pobTexture The texture of the sprite frame.
      */
     void setTexture(Texture2D* pobTexture);
+    
+    /** Get the texture filename associated with this frame.
+     *  @return The texture file path.
+     */
+    const std::string& getTextureFilename() const { return _textureFilename; }
 
     /** Get offset of the frame.
      *

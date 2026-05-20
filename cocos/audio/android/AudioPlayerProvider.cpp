@@ -106,9 +106,6 @@ AudioPlayerProvider::~AudioPlayerProvider()
     SL_SAFE_DELETE(_pcmAudioService);
     SL_SAFE_DELETE(_mixController);
     SL_SAFE_DELETE(_threadPool);
-
-    _pcmCache.clear();
-    _preloadCallbackMap.clear();
 }
 
 IAudioPlayer *AudioPlayerProvider::getAudioPlayer(const std::string &audioFilePath)

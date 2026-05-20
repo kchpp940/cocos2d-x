@@ -31,6 +31,7 @@ THE SOFTWARE.
 #include "2d/CCSpriteFrameCache.h"
 
 #include <vector>
+#include <algorithm>
 
 
 #include "2d/CCSprite.h"
@@ -797,6 +798,185 @@ SpriteFrame * SpriteFrameCache::PlistFramesCache::at(const std::string &frame)
 Map<std::string, SpriteFrame*>&  SpriteFrameCache::PlistFramesCache::getSpriteFrames()
 {
     return _spriteFrames;
+}
+
+const Map<std::string, SpriteFrame*>&  SpriteFrameCache::PlistFramesCache::getSpriteFrames() const
+{
+    return _spriteFrames;
+}
+
+TextureLoadToken* SpriteFrameCache::addSpriteFramesWithFileAsync(const std::string& plist,
+    const std::function<void(bool, TextureLoadToken*)>& callback)
+{
+    CCASSERT(!plist.empty(), "plist filename should not be nullptr");
+    
+    std::string fullPath = FileUtils::getInstance()->fullPathForFilename(plist);
+    if (fullPath.empty())
+    {
+        CCLOG("cocos2d: SpriteFrameCache: can not find %s", plist.c_str());
+        if (callback) callback(false, nullptr);
+        return nullptr;
+    }
+
+    ValueMap dict = FileUtils::getInstance()->getValueMapFromFile(fullPath);
+
+    string texturePath("");
+
+    if (dict.find("metadata") != dict.end())
+    {
+        ValueMap& metadataDict = dict["metadata"].asValueMap();
+        texturePath = metadataDict["textureFileName"].asString();
+    }
+
+    if (!texturePath.empty())
+    {
+        texturePath = FileUtils::getInstance()->fullPathFromRelativeFile(texturePath, plist);
+    }
+    else
+    {
+        texturePath = plist;
+        size_t startPos = texturePath.find_last_of('.'); 
+        if(startPos != string::npos)
+        {
+            texturePath = texturePath.erase(startPos);
+        }
+        texturePath = texturePath.append(".png");
+    }
+
+    return addSpriteFramesWithFileAsync(plist, texturePath, 
+        [this, dict, plist, callback](bool success, TextureLoadToken* token) {
+            if (success && token && token->isValid())
+            {
+                Texture2D* texture = token->getTexture();
+                if (texture)
+                {
+                    const ValueMap& framesDict = dict.at("frames").asValueMap();
+                    std::vector<std::string> frameNames;
+                    
+                    for (auto iter = framesDict.begin(); iter != framesDict.end(); ++iter)
+                    {
+                        frameNames.push_back(iter->first);
+                    }
+                    
+                    this->addSpriteFramesWithDictionary(const_cast<ValueMap&>(dict), texture, plist);
+                    
+                    for (const auto& frameName : frameNames)
+                    {
+                        token->addCreatedSpriteFrame(frameName);
+                    }
+                }
+            }
+            else if (token && token->isCancelled())
+            {
+                this->rollbackAsyncLoad(token);
+            }
+            if (callback) callback(success, token);
+        });
+}
+
+TextureLoadToken* SpriteFrameCache::addSpriteFramesWithFileAsync(const std::string& plist,
+    const std::string& textureFileName,
+    const std::function<void(bool, TextureLoadToken*)>& callback)
+{
+    CCASSERT(textureFileName.size()>0, "texture name should not be null");
+    
+    auto* textureCache = Director::getInstance()->getTextureCache();
+    if (!textureCache)
+    {
+        if (callback) callback(false, nullptr);
+        return nullptr;
+    }
+
+    auto* token = textureCache->addImageAsyncWithToken(textureFileName,
+        [callback, plist, this](Texture2D* texture, TextureLoadToken* token) {
+            if (token->isCancelled())
+            {
+                this->rollbackAsyncLoad(token);
+                if (callback) callback(false, token);
+                return;
+            }
+            
+            if (texture && token->isValid())
+            {
+                std::string fullPath = FileUtils::getInstance()->fullPathForFilename(plist);
+                ValueMap dict = FileUtils::getInstance()->getValueMapFromFile(fullPath);
+                if (!dict.empty())
+                {
+                    const ValueMap& framesDict = dict.at("frames").asValueMap();
+                    std::vector<std::string> frameNames;
+                    
+                    for (auto iter = framesDict.begin(); iter != framesDict.end(); ++iter)
+                    {
+                        frameNames.push_back(iter->first);
+                    }
+                    
+                    this->addSpriteFramesWithDictionary(dict, texture, plist);
+                    
+                    for (const auto& frameName : frameNames)
+                    {
+                        token->addCreatedSpriteFrame(frameName);
+                    }
+                    
+                    if (callback) callback(true, token);
+                    return;
+                }
+            }
+            if (callback) callback(false, token);
+        });
+    
+    if (token)
+    {
+        token->setPlistPath(plist);
+        token->retain();
+        token->autorelease();
+    }
+    
+    return token;
+}
+
+std::vector<std::string> SpriteFrameCache::getSpriteFramesUsingTexture(Texture2D* texture) const
+{
+    std::vector<std::string> result;
+    
+    if (!texture)
+        return result;
+    
+    for (const auto& iter : _spriteFramesCache.getSpriteFrames())
+    {
+        SpriteFrame* frame = iter.second;
+        if (frame && frame->getTexture() == texture)
+        {
+            result.push_back(iter.first);
+        }
+    }
+    
+    return result;
+}
+
+size_t SpriteFrameCache::rollbackAsyncLoad(TextureLoadToken* token)
+{
+    if (!token)
+        return 0;
+    
+    size_t removed = 0;
+    const auto& frameNames = token->getCreatedSpriteFrames();
+    
+    for (const auto& frameName : frameNames)
+    {
+        if (_spriteFramesCache.hasFrame(frameName))
+        {
+            _spriteFramesCache.eraseFrame(frameName);
+            removed++;
+        }
+    }
+    
+    const std::string& plistPath = token->getPlistPath();
+    if (!plistPath.empty())
+    {
+        _spriteFramesCache.erasePlistIndex(plistPath);
+    }
+    
+    return removed;
 }
 
 NS_CC_END
