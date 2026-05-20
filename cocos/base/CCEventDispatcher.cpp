@@ -310,8 +310,6 @@ void EventDispatcher::pauseEventListenersForTarget(Node* target, bool recursive/
             listener->setPaused(true);
         }
     }
-
-    Director::traceEventListenerPause(target, true);
     
     if (recursive)
     {
@@ -344,8 +342,6 @@ void EventDispatcher::resumeEventListenersForTarget(Node* target, bool recursive
     }
 
     setDirtyForNode(target);
-
-    Director::traceEventListenerPause(target, false);
     
     if (recursive)
     {
@@ -463,8 +459,6 @@ void EventDispatcher::addEventListener(EventListener* listener)
     }
 #endif // CC_ENABLE_GC_FOR_NATIVE_OBJECTS
     listener->retain();
-
-    Director::traceEventListener(listener, true);
 }
 
 void EventDispatcher::forceAddEventListener(EventListener* listener)
@@ -702,7 +696,6 @@ void EventDispatcher::removeEventListener(EventListener* listener)
 
     if (isFound)
     {
-        Director::traceEventListener(listener, false);
         releaseListener(listener);
     }
     else
@@ -712,7 +705,6 @@ void EventDispatcher::removeEventListener(EventListener* listener)
             if (*iter == listener)
             {
                 listener->setRegistered(false);
-                Director::traceEventListener(listener, false);
                 releaseListener(listener);
                 _toAddedListeners.erase(iter);
                 break;
@@ -1632,35 +1624,6 @@ void EventDispatcher::releaseListener(EventListener* listener)
     }
 #endif // CC_ENABLE_GC_FOR_NATIVE_OBJECTS
     CC_SAFE_RELEASE(listener);
-}
-
-// ---------------------------------------------------------------------------
-// Introspection helpers used by Director's scene lifecycle observer.
-// They gather a lightweight snapshot of currently registered event listeners so
-// that before/after comparisons can reveal leaked listener registrations
-// across scene transitions.
-// ---------------------------------------------------------------------------
-void EventDispatcher::collectListenerTypeInfos(std::vector<ListenerTypeInfo>& outInfos) const
-{
-    outInfos.clear();
-    outInfos.reserve(_listenerMap.size());
-
-    for (const auto& kv : _listenerMap)
-    {
-        EventListenerVector* vec = kv.second;
-        if (vec == nullptr)
-            continue;
-
-        ListenerTypeInfo info;
-        info.typeId = kv.first;
-
-        auto fixedList = vec->getFixedPriorityListeners();
-        auto sgList = vec->getSceneGraphPriorityListeners();
-        info.fixedCount = fixedList ? (ssize_t)fixedList->size() : 0;
-        info.sceneGraphCount = sgList ? (ssize_t)sgList->size() : 0;
-
-        outInfos.push_back(info);
-    }
 }
 
 NS_CC_END

@@ -33,7 +33,6 @@ THE SOFTWARE.
 #include "base/ccCArray.h"
 #include "base/CCScriptSupport.h"
 
-#include <unordered_map>
 NS_CC_BEGIN
 
 // data structures
@@ -333,8 +332,6 @@ void Scheduler::schedule(const ccSchedulerFunc& callback, void *target, float in
     timer->initWithCallback(this, callback, target, key, interval, repeat, delay);
     ccArrayAppendObject(element->timers, timer);
     timer->release();
-
-    Director::traceSchedulerTimer(target, true, key, interval);
 }
 
 void Scheduler::unschedule(const std::string &key, void *target)
@@ -385,7 +382,6 @@ void Scheduler::unschedule(const std::string &key, void *target)
                     }
                 }
 
-                Director::traceSchedulerTimer(target, false, key, 0.0f);
                 return;
             }
         }
@@ -505,8 +501,6 @@ void Scheduler::schedulePerFrame(const ccSchedulerFunc& callback, void *target, 
         // priority > 0
         priorityIn(&_updatesPosList, callback, target, priority, paused);
     }
-
-    Director::traceSchedulerUpdate(target, true, priority);
 }
 
 bool Scheduler::isScheduled(const std::string& key, const void *target) const
@@ -573,11 +567,7 @@ void Scheduler::unscheduleUpdate(void *target)
     tHashUpdateEntry *element = nullptr;
     HASH_FIND_PTR(_hashForUpdates, &target, element);
     if (element)
-    {
-        int priority = element->entry ? element->entry->priority : 0;
-        Director::traceSchedulerUpdate(target, false, priority);
         this->removeUpdateFromHash(element->entry);
-    }
 }
 
 void Scheduler::unscheduleAll()
@@ -639,8 +629,6 @@ void Scheduler::unscheduleAllForTarget(void *target)
     {
         return;
     }
-
-    Director::traceSchedulerAllForTarget(target);
 
     // Custom Selectors
     tHashTimerEntry *element = nullptr;
@@ -713,8 +701,6 @@ void Scheduler::resumeTarget(void *target)
         CCASSERT(elementUpdate->entry != nullptr, "elementUpdate's entry can't be nullptr!");
         elementUpdate->entry->paused = false;
     }
-
-    Director::traceSchedulerPauseTarget(target, false);
 }
 
 void Scheduler::pauseTarget(void *target)
@@ -737,8 +723,6 @@ void Scheduler::pauseTarget(void *target)
         CCASSERT(elementUpdate->entry != nullptr, "elementUpdate's entry can't be nullptr!");
         elementUpdate->entry->paused = true;
     }
-
-    Director::traceSchedulerPauseTarget(target, true);
 }
 
 bool Scheduler::isTargetPaused(void *target)
@@ -1102,75 +1086,6 @@ void Scheduler::unschedule(SEL_SCHEDULE selector, Ref *target)
             }
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// Introspection helpers used by Director's scene lifecycle observer.
-// They gather a lightweight snapshot of currently registered targets so that
-// before/after comparisons can reveal leaked scheduler registrations across
-// scene transitions.
-// ---------------------------------------------------------------------------
-void Scheduler::collectTargetInfos(std::vector<TargetInfo>& outInfos) const
-{
-    outInfos.clear();
-
-    // Aggregate by target pointer.
-    std::unordered_map<void*, TargetInfo> map;
-    map.reserve(64);
-
-    // 1. Per-frame updates.
-    auto collectUpdates = [&](tListEntry* list) {
-        for (tListEntry* e = list; e != nullptr; e = e->next)
-        {
-            if (e->markedForDeletion)
-                continue;
-            TargetInfo& info = map[e->target];
-            info.target = e->target;
-            info.hasUpdate = true;
-            info.updatePriority = e->priority;
-            info.updatePaused = e->paused;
-        }
-    };
-    collectUpdates(_updatesNegList);
-    collectUpdates(_updates0List);
-    collectUpdates(_updatesPosList);
-
-    // 2. Interval timers.
-    for (tHashTimerEntry* elt = _hashForTimers; elt != nullptr;
-         elt = static_cast<tHashTimerEntry*>(elt->hh.next))
-    {
-        TargetInfo& info = map[elt->target];
-        info.target = elt->target;
-        int live = 0;
-        if (elt->timers)
-        {
-            for (int i = 0; i < elt->timers->num; ++i)
-            {
-                Timer* t = static_cast<Timer*>(elt->timers->arr[i]);
-                if (t && !t->isAborted() && !t->isExhausted())
-                    ++live;
-            }
-        }
-        info.timerCount = live;
-        info.timerPaused = elt->paused;
-    }
-
-    outInfos.reserve(map.size());
-    for (auto& kv : map)
-        outInfos.push_back(kv.second);
-}
-
-size_t Scheduler::getRegisteredTargetCount() const
-{
-    std::vector<TargetInfo> infos;
-    collectTargetInfos(infos);
-    return infos.size();
-}
-
-size_t Scheduler::getPendingFunctionCount() const
-{
-    std::lock_guard<std::mutex> lock(_performMutex);
-    return _functionsToPerform.size();
 }
 
 NS_CC_END

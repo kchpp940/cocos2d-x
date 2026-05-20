@@ -80,6 +80,8 @@ set(COCOS_BASE_HEADER
     base/CCScheduler.h
     base/CCEventType.h
     base/CCIMEDispatcher.h
+    base/CCPreloadTask.h
+    base/CCScenePreloadHelper.h
     )
 
 set(COCOS_BASE_SRC
@@ -133,6 +135,8 @@ set(COCOS_BASE_SRC
     base/etc1.cpp
     base/pvr.cpp
     base/s3tc.cpp
+    base/CCPreloadTask.cpp
+    base/CCScenePreloadHelper.cpp
     ${COCOS_BASE_SPECIFIC_SRC}
 
     )

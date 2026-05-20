@@ -39,6 +39,8 @@ class BaseLight;
 class Renderer;
 class EventListenerCustom;
 class EventCustom;
+class PreloadTaskGroup;
+struct ScenePreloadConfig;
 #if CC_USE_PHYSICS
 class PhysicsWorld;
 #endif
@@ -116,6 +118,19 @@ public:
   
     /** override function */
     virtual void removeAllChildren() override;
+
+    void setPreloadConfig(const ScenePreloadConfig& config);
+    const ScenePreloadConfig& getPreloadConfig() const;
+
+    void startPreload();
+    void cancelPreload();
+    bool isPreloading() const;
+    float getPreloadProgress() const;
+
+    PreloadTaskGroup* getPreloadTaskGroup() const { return _preloadTaskGroup; }
+
+    virtual void onEnter() override;
+    virtual void onExit() override;
     
 CC_CONSTRUCTOR_ACCESS:
     Scene();
@@ -142,7 +157,10 @@ protected:
     EventListenerCustom*       _event = nullptr;
 
     std::vector<BaseLight *> _lights;
-    
+
+    ScenePreloadConfig* _preloadConfig;
+    PreloadTaskGroup* _preloadTaskGroup;
+
 private:
     CC_DISALLOW_COPY_AND_ASSIGN(Scene);
     

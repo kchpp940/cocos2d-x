@@ -41,6 +41,7 @@ THE SOFTWARE.
 #include "platform/CCFileUtils.h"
 #include "base/ccUtils.h"
 #include "base/CCNinePatchImageParser.h"
+#include "base/CCPreloadTask.h"
 #include "renderer/backend/Device.h"
 //#include "renderer/backend/StringUtils.h"
 
@@ -93,7 +94,17 @@ public:
       const std::string& key )
       : filename(fn), callback(f),callbackKey( key ),
         pixelFormat(Texture2D::getDefaultAlphaPixelFormat()),
-        loadSuccess(false)
+        loadSuccess(false),
+        token(nullptr)
+    {}
+
+    AsyncStruct
+    ( const std::string& fn,const std::function<void(Texture2D*)>& f,
+      const std::string& key, const std::shared_ptr<PreloadToken>& t )
+      : filename(fn), callback(f),callbackKey( key ),
+        pixelFormat(Texture2D::getDefaultAlphaPixelFormat()),
+        loadSuccess(false),
+        token(t)
     {}
 
     std::string filename;
@@ -103,6 +114,7 @@ public:
     Image imageAlpha;
     backend::PixelFormat pixelFormat;
     bool loadSuccess;
+    std::shared_ptr<PreloadToken> token;
 };
 
 /**
@@ -214,6 +226,54 @@ void TextureCache::addImageAsync(const std::string &path, const std::function<vo
       new (std::nothrow) AsyncStruct(fullpath, callback, callbackKey);
     
     // add async struct into queue
+    _asyncStructQueue.push_back(data);
+    std::unique_lock<std::mutex> ul(_requestMutex);
+    _requestQueue.push_back(data);
+    _sleepCondition.notify_one();
+}
+
+void TextureCache::addImageAsync(const std::string &path, const std::function<void(Texture2D*)>& callback, const std::shared_ptr<PreloadToken>& token)
+{
+    if (token && token->isCancelled())
+    {
+        return;
+    }
+
+    Texture2D *texture = nullptr;
+
+    std::string fullpath = FileUtils::getInstance()->fullPathForFilename(path);
+
+    auto it = _textures.find(fullpath);
+    if (it != _textures.end())
+        texture = it->second;
+
+    if (texture != nullptr)
+    {
+        if (callback) callback(texture);
+        return;
+    }
+
+    if (fullpath.empty() || !FileUtils::getInstance()->isFileExist(fullpath)) {
+        if (callback) callback(nullptr);
+        return;
+    }
+
+    if (_loadingThread == nullptr)
+    {
+        _needQuit = false;
+        _loadingThread = new (std::nothrow) std::thread(&TextureCache::loadImage, this);
+    }
+
+    if (0 == _asyncRefCount)
+    {
+        Director::getInstance()->getScheduler()->schedule(CC_SCHEDULE_SELECTOR(TextureCache::addImageAsyncCallBack), this, 0, false);
+    }
+
+    ++_asyncRefCount;
+
+    AsyncStruct *data =
+      new (std::nothrow) AsyncStruct(fullpath, callback, path, token);
+
     _asyncStructQueue.push_back(data);
     std::unique_lock<std::mutex> ul(_requestMutex);
     _requestQueue.push_back(data);
@@ -364,7 +424,18 @@ void TextureCache::addImageAsyncCallBack(float /*dt*/)
         // call callback function
         if (asyncStruct->callback)
         {
-            (asyncStruct->callback)(texture);
+            if (asyncStruct->token && asyncStruct->token->isCancelled())
+            {
+                if (texture)
+                {
+                    texture->release();
+                    _textures.erase(asyncStruct->filename);
+                }
+            }
+            else
+            {
+                (asyncStruct->callback)(texture);
+            }
         }
 
         // release the asyncStruct

@@ -32,7 +32,6 @@ THE SOFTWARE.
 #include <functional>
 #include <mutex>
 #include <set>
-#include <vector>
 
 #include "base/CCRef.h"
 #include "base/CCVector.h"
@@ -438,32 +437,7 @@ public:
      * @js NA
      */
     void removeAllFunctionsToBePerformedInCocosThread();
-
-    // ---- Introspection for lifecycle observer (only useful for debug builds) ----
-
-    /** Snapshot info for one scheduled target. */
-    struct TargetInfo
-    {
-        void* target = nullptr;
-        bool  hasUpdate = false;
-        int   updatePriority = 0;
-        bool  updatePaused = false;
-        int   timerCount = 0;
-        bool  timerPaused = false;
-    };
-
-    /** Collect the current set of registered targets (both per-frame updates and
-     *  interval timers). Useful for comparing before/after scene transition to
-     *  detect leaked schedulers.
-     */
-    void collectTargetInfos(std::vector<TargetInfo>& outInfos) const;
-
-    /** Number of currently registered targets (deduplicated by pointer). */
-    size_t getRegisteredTargetCount() const;
-
-    /** Number of pending functions queued via performFunctionInCocosThread. */
-    size_t getPendingFunctionCount() const;
-
+    
 protected:
     
     /** Schedules the 'callback' function for a given target with a given priority.
@@ -508,7 +482,7 @@ protected:
     
     // Used for "perform Function"
     std::vector<std::function<void()>> _functionsToPerform;
-    mutable std::mutex _performMutex;
+    std::mutex _performMutex;
 };
 
 // end of base group
