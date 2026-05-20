@@ -1041,19 +1041,6 @@ public:
     virtual bool isRunning() const;
 
     /**
-     * Returns whether or not the node has been cleaned up.
-     *
-     * Once `cleanup()` has been called on this node, this returns true.
-     * The flag is used by EventDispatcher and Director to skip
-     * deferred callbacks (custom events, listeners queued during
-     * dispatch) that would otherwise fire on a node whose resources
-     * have been released.
-     *
-     * @return True if cleanup() has been invoked on the node.
-     */
-    bool isCleanedUp() const { return _isCleanedUp; }
-
-    /**
      * Schedules for lua script.
      * @js NA
      *
@@ -1907,8 +1894,6 @@ protected:
     EventDispatcher* _eventDispatcher;  ///< event dispatcher used to dispatch all kinds of events
 
     bool _running;                  ///< is running
-
-    bool _isCleanedUp;              ///< has been cleaned up
 
     bool _visible;                  ///< is this node visible
 

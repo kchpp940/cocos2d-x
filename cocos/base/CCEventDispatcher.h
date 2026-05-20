@@ -81,30 +81,6 @@ public:
      */
     void addEventListenerWithFixedPriority(EventListener* listener, int fixedPriority);
 
-    /** Adds a event listener for a specified event with the fixed priority and an owner node.
-     *
-     *  When an @c owner is provided, the listener is associated with that node.
-     *  This means:
-     *  - @c Node::cleanup() will automatically remove this listener (via @c removeEventListenersForTarget).
-     *  - @c Node::onExit() / @c onEnter() will pause/resume this listener.
-     *  - When the owner is destroyed, the listener will not fire on a stale target.
-     *
-     *  Use this overload when the listener's callback captures scene objects that may be
-     *  cleaned up before the listener is explicitly removed (e.g. custom event listeners
-     *  in a scene that gets replaced).
-     *
-     *  @param listener The listener of a specified event.
-     *  @param fixedPriority The fixed priority of the listener.
-     *  @param owner The node that owns this listener. May be nullptr (equivalent to the
-     *         two-argument overload).
-     *  @note A lower priority will be called before the ones that have a higher value.
-     *        0 priority is forbidden for fixed priority since it's used for scene graph based priority.
-     *  @since v3.19
-     *  @js NA
-     *  @lua NA
-     */
-    void addEventListenerWithFixedPriority(EventListener* listener, int fixedPriority, Node* owner);
-
     /** Adds a Custom event listener.
      It will use a fixed priority of 1.
      * @param eventName A given name of the event.

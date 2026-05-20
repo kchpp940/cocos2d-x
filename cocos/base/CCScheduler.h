@@ -426,56 +426,17 @@ public:
      @param function The function to be run in cocos2d thread.
      @since v3.0
      @js NA
-     @lua NA
      */
-    void performFunctionInCocosThread(std::function<void ()> function);
-
-    /**
-     * Schedules a function to be run in the cocos thread, bound to a target.
-     *
-     * If the target is later invalidated via @c removeFunctionsForTarget, the
-     * function will be skipped (replaced with a no-op) at execution time rather
-     * than being removed from the queue. This makes the API thread-safe and
-     * avoids iterator invalidation issues.
-     *
-     * Use this when the lambda captures pointers to scene objects that may be
-     * cleaned up before the function executes (e.g. during scene replacement).
-     *
-     * @param target   The target to associate the function with. Must outlive
-     *                 the call to @c removeFunctionsForTarget.
-     * @param function The function to be run.
-     * @since v3.19
-     * @js NA
-     * @lua NA
-     */
-    void performFunctionInCocosThread(void* target, std::function<void ()> function);
-
+    void performFunctionInCocosThread(std::function<void()> function);
+    
     /**
      * Remove all pending functions queued to be performed with Scheduler::performFunctionInCocosThread
      * Functions unscheduled in this manner will not be executed
      * This function is thread safe
      * @since v3.14
      * @js NA
-     * @lua NA
      */
     void removeAllFunctionsToBePerformedInCocosThread();
-
-    /**
-     * Invalidates all pending functions bound to @c target.
-     *
-     * Functions queued via @c performFunctionInCocosThread(target, function) will
-     * be replaced with no-ops at the time this is called, so they will do nothing
-     * when the scheduler reaches them. This is safe to call from any thread.
-     *
-     * Use this in @c Node::cleanup() and @c Director scene teardown to prevent
-     * deferred lambdas from executing on destroyed scene objects.
-     *
-     * @param target The target whose bound functions should be invalidated.
-     * @since v3.19
-     * @js NA
-     * @lua NA
-     */
-    void removeFunctionsForTarget(void* target);
     
 protected:
     
@@ -520,13 +481,7 @@ protected:
 #endif
     
     // Used for "perform Function"
-    struct FunctionEntry
-    {
-        void* target;             ///< target this function is bound to (nullptr = no binding)
-        std::function<void()> function;
-    };
-    std::vector<FunctionEntry> _functionsToPerform;
-    std::set<void*> _invalidatedTargets;
+    std::vector<std::function<void()>> _functionsToPerform;
     std::mutex _performMutex;
 };
 

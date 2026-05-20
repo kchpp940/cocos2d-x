@@ -166,7 +166,11 @@ _focusEnabled(true),
 _touchEventListener(nullptr),
 _ccEventCallback(nullptr),
 _callbackType(""),
-_callbackName("")
+_callbackName(""),
+_mustKeepTouchOnPress(false),
+_allowParentScrollInterruption(false),
+_touchPriority(0),
+_touchTakenOverByParent(false)
 {
 
 }
@@ -777,6 +781,7 @@ bool Widget::onTouchBegan(Touch *touch, Event* /*unusedEvent*/)
     {
         return false;
     }
+    resetTouchTakenOverState();
     setHighlighted(true);
 
     /*
@@ -832,7 +837,17 @@ void Widget::onTouchEnded(Touch *touch, Event* /*unusedEvent*/)
     }
 
     bool highlight = _highlight;
+    bool takenOver = _touchTakenOverByParent;
+
     setHighlighted(false);
+    _hitted = false;
+    _hittedByCamera = nullptr;
+    _touchTakenOverByParent = false;
+
+    if (takenOver)
+    {
+        return;
+    }
 
     if (highlight)
     {
@@ -853,8 +868,11 @@ void Widget::onTouchCancelled(Touch* touch, Event* /*unusedEvent*/)
     {
         this->propagateTouchEvent(TouchEventType::CANCELED, this, touch);
     }
-    
+
     setHighlighted(false);
+    _hitted = false;
+    _hittedByCamera = nullptr;
+    _touchTakenOverByParent = false;
     cancelUpEvent();
 }
 
@@ -1206,6 +1224,9 @@ void Widget::copyProperties(Widget *widget)
     _focused = widget->_focused;
     _focusEnabled = widget->_focusEnabled;
     _propagateTouchEvents = widget->_propagateTouchEvents;
+    _mustKeepTouchOnPress = widget->_mustKeepTouchOnPress;
+    _allowParentScrollInterruption = widget->_allowParentScrollInterruption;
+    _touchPriority = widget->_touchPriority;
 
     copySpecialProperties(widget);
 
@@ -1468,6 +1489,55 @@ bool Widget::isLayoutComponentEnabled()const
     return _usingLayoutComponent;
 }
 
+void Widget::setMustKeepTouchOnPress(bool mustKeep)
+{
+    _mustKeepTouchOnPress = mustKeep;
+}
+
+bool Widget::isMustKeepTouchOnPress() const
+{
+    return _mustKeepTouchOnPress;
+}
+
+void Widget::setAllowParentScrollInterruption(bool allowInterruption)
+{
+    _allowParentScrollInterruption = allowInterruption;
+}
+
+bool Widget::isAllowParentScrollInterruption() const
+{
+    return _allowParentScrollInterruption;
+}
+
+void Widget::setTouchPriority(int priority)
+{
+    _touchPriority = priority;
+}
+
+int Widget::getTouchPriority() const
+{
+    return _touchPriority;
+}
+
+void Widget::cancelTouchByParent()
+{
+    _touchTakenOverByParent = true;
+    if (_highlighted)
+    {
+        setHighlighted(false);
+        cancelUpEvent();
+    }
+}
+
+bool Widget::isTouchTakenOverByParent() const
+{
+    return _touchTakenOverByParent;
+}
+
+void Widget::resetTouchTakenOverState()
+{
+    _touchTakenOverByParent = false;
+}
 
 
 }

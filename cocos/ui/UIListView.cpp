@@ -50,6 +50,8 @@ _innerContainerDoLayoutDirty(true),
 _eventCallback(nullptr)
 {
     this->setTouchEnabled(true);
+    _directionRatio = 1.2f;
+    _directionThresholdFactor = 0.8f;
 }
 
 ListView::~ListView()
@@ -623,6 +625,10 @@ void ListView::interceptTouchEvent(TouchEventType event, Widget *sender, Touch* 
     }
     if (event != TouchEventType::MOVED)
     {
+        if (sender->isTouchTakenOverByParent())
+        {
+            return;
+        }
         Widget* parent = sender;
         while (parent)
         {
@@ -637,6 +643,84 @@ void ListView::interceptTouchEvent(TouchEventType event, Widget *sender, Touch* 
             selectedItemEvent(event);
         }
     }
+}
+
+bool ListView::shouldInterceptTouchEvent(Widget* sender, Touch *touch)
+{
+    Vec2 touchPoint = touch->getLocation();
+    Vec2 touchBeganPos = sender->getTouchBeganPosition();
+    float offsetX = std::abs(touchBeganPos.x - touchPoint.x);
+    float offsetY = std::abs(touchBeganPos.y - touchPoint.y);
+
+    bool isVerticalDir = (_direction == Direction::VERTICAL);
+    float primaryOffset = isVerticalDir ? offsetY : offsetX;
+    float secondaryOffset = isVerticalDir ? offsetX : offsetY;
+
+    if (sender->isMustKeepTouchOnPress())
+    {
+        return false;
+    }
+
+    switch (_touchCapturePolicy)
+    {
+        case TouchCapturePolicy::PARENT_FIRST:
+        {
+            return true;
+        }
+        case TouchCapturePolicy::CHILD_FIRST:
+        {
+            return false;
+        }
+        case TouchCapturePolicy::AUTO:
+        {
+            if (primaryOffset > secondaryOffset * _directionRatio)
+            {
+                float thresholdInInch;
+                if (sender->isAllowParentScrollInterruption())
+                {
+                    thresholdInInch = _dragThreshold / 160.0f;
+                    int childPriority = sender->getTouchPriority();
+                    if (childPriority > 0)
+                    {
+                        thresholdInInch *= (1.0f + childPriority * 0.2f);
+                    }
+                }
+                else
+                {
+                    thresholdInInch = _childFocusCancelOffsetInInch;
+                }
+
+                thresholdInInch *= _directionThresholdFactor;
+
+                float adjustedOffset = isVerticalDir
+                    ? ScrollView::convertDistanceFromPointToInch(Vec2(0.0f, offsetY * (1.0f - _directionBias)))
+                    : ScrollView::convertDistanceFromPointToInch(Vec2(offsetX * (1.0f + _directionBias), 0.0f));
+
+                return adjustedOffset > thresholdInInch;
+            }
+
+            if (sender->isAllowParentScrollInterruption())
+            {
+                float thresholdInInch = _dragThreshold / 160.0f;
+                int childPriority = sender->getTouchPriority();
+                if (childPriority > 0)
+                {
+                    thresholdInInch *= (1.0f + childPriority * 0.2f);
+                }
+
+                float adjustedOffsetX = offsetX * (1.0f + _directionBias);
+                float adjustedOffsetY = offsetY * (1.0f - _directionBias);
+                float offsetInInch = isVerticalDir
+                    ? ScrollView::convertDistanceFromPointToInch(Vec2(0.0f, adjustedOffsetY))
+                    : ScrollView::convertDistanceFromPointToInch(Vec2(adjustedOffsetX, 0.0f));
+
+                return offsetInInch > thresholdInInch;
+            }
+
+            return ScrollView::shouldInterceptTouchEvent(sender, touch);
+        }
+    }
+    return false;
 }
     
 static Vec2 calculateItemPositionWithAnchor(Widget* item, const Vec2& itemAnchorPoint)

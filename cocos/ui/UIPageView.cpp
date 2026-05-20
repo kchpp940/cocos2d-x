@@ -42,6 +42,8 @@ _autoScrollStopEpsilon(0.001f),
 _previousPageIndex(-1),
 _isTouchBegin(false)
 {
+    _directionRatio = 1.5f;
+    _directionThresholdFactor = 0.7f;
 }
 
 PageView::~PageView()
@@ -221,6 +223,84 @@ void PageView::handlePressLogic(Touch *touch)
         _previousPageIndex = _currentPageIndex;
         _isTouchBegin = true;
     }
+}
+
+bool PageView::shouldInterceptTouchEvent(Widget* sender, Touch *touch)
+{
+    Vec2 touchPoint = touch->getLocation();
+    Vec2 touchBeganPos = sender->getTouchBeganPosition();
+    float offsetX = std::abs(touchBeganPos.x - touchPoint.x);
+    float offsetY = std::abs(touchBeganPos.y - touchPoint.y);
+
+    bool isHorizontalDir = (_direction == Direction::HORIZONTAL);
+    float primaryOffset = isHorizontalDir ? offsetX : offsetY;
+    float secondaryOffset = isHorizontalDir ? offsetY : offsetX;
+
+    if (sender->isMustKeepTouchOnPress())
+    {
+        return false;
+    }
+
+    switch (_touchCapturePolicy)
+    {
+        case TouchCapturePolicy::PARENT_FIRST:
+        {
+            return true;
+        }
+        case TouchCapturePolicy::CHILD_FIRST:
+        {
+            return false;
+        }
+        case TouchCapturePolicy::AUTO:
+        {
+            if (primaryOffset > secondaryOffset * _directionRatio)
+            {
+                float thresholdInInch;
+                if (sender->isAllowParentScrollInterruption())
+                {
+                    thresholdInInch = _dragThreshold / 160.0f;
+                    int childPriority = sender->getTouchPriority();
+                    if (childPriority > 0)
+                    {
+                        thresholdInInch *= (1.0f + childPriority * 0.2f);
+                    }
+                }
+                else
+                {
+                    thresholdInInch = _childFocusCancelOffsetInInch;
+                }
+
+                thresholdInInch *= _directionThresholdFactor;
+
+                float adjustedOffset = isHorizontalDir
+                    ? ScrollView::convertDistanceFromPointToInch(Vec2(offsetX * (1.0f + _directionBias), 0.0f))
+                    : ScrollView::convertDistanceFromPointToInch(Vec2(0.0f, offsetY * (1.0f - _directionBias)));
+
+                return adjustedOffset > thresholdInInch;
+            }
+
+            if (sender->isAllowParentScrollInterruption())
+            {
+                float thresholdInInch = _dragThreshold / 160.0f;
+                int childPriority = sender->getTouchPriority();
+                if (childPriority > 0)
+                {
+                    thresholdInInch *= (1.0f + childPriority * 0.2f);
+                }
+
+                float adjustedOffsetX = offsetX * (1.0f + _directionBias);
+                float adjustedOffsetY = offsetY * (1.0f - _directionBias);
+                float offsetInInch = isHorizontalDir
+                    ? ScrollView::convertDistanceFromPointToInch(Vec2(adjustedOffsetX, 0.0f))
+                    : ScrollView::convertDistanceFromPointToInch(Vec2(0.0f, adjustedOffsetY));
+
+                return offsetInInch > thresholdInInch;
+            }
+
+            return ListView::shouldInterceptTouchEvent(sender, touch);
+        }
+    }
+    return false;
 }
 
 void PageView::handleReleaseLogic(Touch *touch)

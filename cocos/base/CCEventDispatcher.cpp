@@ -579,11 +579,6 @@ void EventDispatcher::debugCheckNodeHasNoEventListenersOnDestruction(Node* node)
 
 void EventDispatcher::addEventListenerWithFixedPriority(EventListener* listener, int fixedPriority)
 {
-    addEventListenerWithFixedPriority(listener, fixedPriority, nullptr);
-}
-
-void EventDispatcher::addEventListenerWithFixedPriority(EventListener* listener, int fixedPriority, Node* owner)
-{
     CCASSERT(listener, "Invalid parameters.");
     CCASSERT(!listener->isRegistered(), "The listener has been registered.");
     CCASSERT(fixedPriority != 0, "0 priority is forbidden for fixed priority since it's used for scene graph based priority.");
@@ -591,7 +586,7 @@ void EventDispatcher::addEventListenerWithFixedPriority(EventListener* listener,
     if (!listener->checkAvailable())
         return;
     
-    listener->setAssociatedNode(owner);
+    listener->setAssociatedNode(nullptr);
     listener->setFixedPriority(fixedPriority);
     listener->setRegistered(true);
     listener->setPaused(false);
@@ -933,18 +928,7 @@ void EventDispatcher::dispatchEvent(Event* event)
         auto listeners = iter->second;
         
         auto onEvent = [&event](EventListener* listener) -> bool{
-            // Skip listener if its associated node has been cleaned up.
-            // This prevents callbacks from firing on nodes whose resources
-            // have been released (e.g. after scene replacement).
-            // Note: we do NOT check isRunning() here because paused nodes
-            // (e.g. during Transition animations) are still "running" and
-            // should receive events. The paused state is already handled by
-            // the listener's own _isPaused flag checked upstream.
-            auto* node = listener->getAssociatedNode();
-            if (node != nullptr && node->isCleanedUp())
-                return false;
-
-            event->setCurrentTarget(node);
+            event->setCurrentTarget(listener->getAssociatedNode());
             listener->_onEvent(event);
             return event->isStopped();
         };
@@ -1002,16 +986,7 @@ void EventDispatcher::dispatchTouchEvent(EventTouch* event)
                 // Skip if the listener was removed.
                 if (!listener->_isRegistered)
                     return false;
-
-                // Skip if the associated node has been cleaned up.
-                // Prevents touch callbacks from firing on nodes whose
-                // resources have been released (e.g. after scene replacement).
-                // We do NOT check isRunning() because paused nodes during
-                // Transition animations are still running and the paused
-                // state is handled by the listener's _isPaused flag.
-                if (listener->_node != nullptr && listener->_node->isCleanedUp())
-                    return false;
-
+             
                 event->setCurrentTarget(listener->_node);
                 
                 bool isClaimed = false;
@@ -1115,16 +1090,7 @@ void EventDispatcher::dispatchTouchEvent(EventTouch* event)
             // Skip if the listener was removed.
             if (!listener->_isRegistered)
                 return false;
-
-            // Skip if the associated node has been cleaned up.
-            // Prevents touch callbacks from firing on nodes whose resources
-            // have been released (e.g. after scene replacement).
-            // We do NOT check isRunning() because paused nodes during
-            // Transition animations are still running and the paused
-            // state is handled by the listener's _isPaused flag.
-            if (listener->_node != nullptr && listener->_node->isCleanedUp())
-                return false;
-
+            
             event->setCurrentTarget(listener->_node);
             
             switch (event->getEventCode())
@@ -1277,29 +1243,6 @@ void EventDispatcher::updateListeners(Event* event)
     
     if (!_toAddedListeners.empty())
     {
-        // Drop listeners whose associated node has already been cleaned up.
-        // This closes the race where a node registers a listener during an
-        // in-flight dispatch and is then cleaned up before updateListeners()
-        // processes the _toAddedListeners queue.
-        std::vector<EventListener*> filtered;
-        filtered.reserve(_toAddedListeners.size());
-        for (auto& listener : _toAddedListeners)
-        {
-            auto* node = listener->getAssociatedNode();
-            if (node != nullptr && node->isCleanedUp())
-            {
-                // Node already cleaned up — drop this listener entirely.
-                listener->setRegistered(false);
-                listener->setAssociatedNode(nullptr);
-                releaseListener(listener);
-            }
-            else
-            {
-                filtered.push_back(listener);
-            }
-        }
-        _toAddedListeners.swap(filtered);
-
         for (auto& listener : _toAddedListeners)
         {
             forceAddEventListener(listener);

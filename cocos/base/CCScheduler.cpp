@@ -810,32 +810,13 @@ void Scheduler::resumeTargets(const std::set<void*>& targetsToResume)
 void Scheduler::performFunctionInCocosThread(std::function<void ()> function)
 {
     std::lock_guard<std::mutex> lock(_performMutex);
-    _functionsToPerform.push_back(FunctionEntry{nullptr, std::move(function)});
-}
-
-void Scheduler::performFunctionInCocosThread(void* target, std::function<void ()> function)
-{
-    std::lock_guard<std::mutex> lock(_performMutex);
-    _functionsToPerform.push_back(FunctionEntry{target, std::move(function)});
-}
-
-void Scheduler::removeFunctionsForTarget(void* target)
-{
-    if (target == nullptr)
-        return;
-    std::lock_guard<std::mutex> lock(_performMutex);
-    // Mark the target as invalidated so any pending or future functions bound
-    // to it will be skipped at execution time. We don't remove from the vector
-    // here because that could interact badly with the move-into-temp pattern used
-    // in update(). Instead we check _invalidatedTargets when executing.
-    _invalidatedTargets.insert(target);
+    _functionsToPerform.push_back(std::move(function));
 }
 
 void Scheduler::removeAllFunctionsToBePerformedInCocosThread()
 {
     std::unique_lock<std::mutex> lock(_performMutex);
     _functionsToPerform.clear();
-    _invalidatedTargets.clear();
 }
 
 // main loop
@@ -966,12 +947,8 @@ void Scheduler::update(float dt)
         auto temp = std::move(_functionsToPerform);
         _performMutex.unlock();
         
-        for (auto &entry : temp) {
-            // Skip functions whose target has been invalidated (e.g. the node
-            // or scene was cleaned up before this function ran).
-            if (entry.target != nullptr && _invalidatedTargets.find(entry.target) != _invalidatedTargets.end())
-                continue;
-            entry.function();
+        for (const auto &function : temp) {
+            function();
         }
     }
 }

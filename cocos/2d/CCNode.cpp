@@ -94,7 +94,6 @@ Node::Node()
 , _userData(nullptr)
 , _userObject(nullptr)
 , _running(false)
-, _isCleanedUp(false)
 , _visible(true)
 , _ignoreAnchorPointForPosition(false)
 , _reorderChildDirty(false)
@@ -197,11 +196,6 @@ bool Node::init()
 
 void Node::cleanup()
 {
-    if (_isCleanedUp)
-        return;
-
-    _isCleanedUp = true;
-
 #if CC_ENABLE_SCRIPT_BINDING
     if (_scriptType == kScriptTypeJavascript)
     {
@@ -213,29 +207,21 @@ void Node::cleanup()
         ScriptEngineManager::sendNodeEventToLua(this, kNodeOnCleanup);
     }
 #endif // #if CC_ENABLE_SCRIPT_BINDING
-
-    // Remove all event listeners associated with this node and its children.
-    // This must happen first to prevent any external callbacks (touch, custom events, etc.)
-    // from firing during cleanup or after the node is removed from the scene tree.
-    // Without this, nodes in a replaced/popped scene could still receive events,
-    // causing crashes or stale logic from the old scene to continue executing.
-    //
-    // Note: If a node is removed via `removeFromParent(true)` and later re-added to
-    // the scene tree, event listeners will need to be re-registered. Users who want
-    // to preserve listeners when temporarily removing a node should use
-    // `removeFromParent(false)` instead.
-    _eventDispatcher->removeEventListenersForTarget(this, true);
-
-    // Invalidate any pending performFunctionInCocosThread callbacks bound to
-    // this node. Without this, deferred lambdas from other threads that
-    // captured this node could execute after the node has been cleaned up,
-    // causing use-after-free crashes or stale logic.
-    _scheduler->removeFunctionsForTarget(this);
-
+    
     // actions
     this->stopAllActions();
     // timers
     this->unscheduleAllCallbacks();
+
+    // NOTE: Although it was correct that removing event listeners associated with current node in Node::cleanup.
+    // But it broke the compatibility to the versions before v3.16 .
+    // User code may call `node->removeFromParent(true)` which will trigger node's cleanup method, when the node 
+    // is added to scene again, event listeners like EventListenerTouchOneByOne will be lost. 
+    // In fact, user's code should use `node->removeFromParent(false)` in order not to do a cleanup and just remove node
+    // from its parent. For more discussion about why we revert this change is at https://github.com/cocos2d/cocos2d-x/issues/18104.
+    // We need to consider more before we want to correct the old and wrong logic code.
+    // For now, compatiblity is the most important for our users.
+//    _eventDispatcher->removeEventListenersForTarget(this);
     
     for( const auto &child: _children)
         child->cleanup();
@@ -1288,12 +1274,6 @@ void Node::onEnter()
     {
         ++__attachedNodeCount;
     }
-    
-    // If the node was previously cleaned up (e.g. removeFromParent(true) and
-    // then re-added to the scene tree), reset the cleanup flag so the node
-    // can resume receiving events and scheduled callbacks.
-    _isCleanedUp = false;
-    
 #if CC_ENABLE_SCRIPT_BINDING
     if (_scriptType == kScriptTypeJavascript)
     {
