@@ -121,6 +121,7 @@ AudioEngineImpl::AudioEngineImpl()
     , _onPauseListener(nullptr)
     , _onResumeListener(nullptr)
     , _audioIDIndex(0)
+    , _nextGeneration(1)
     , _lazyInitLoop(true)
 {
     __callerThreadUtils.setCallerThreadId(std::this_thread::get_id());
@@ -129,6 +130,20 @@ AudioEngineImpl::AudioEngineImpl()
 
 AudioEngineImpl::~AudioEngineImpl()
 {
+    if (_onPauseListener != nullptr)
+    {
+        Director::getInstance()->getEventDispatcher()->removeEventListener(_onPauseListener);
+        _onPauseListener = nullptr;
+    }
+
+    if (_onResumeListener != nullptr)
+    {
+        Director::getInstance()->getEventDispatcher()->removeEventListener(_onResumeListener);
+        _onResumeListener = nullptr;
+    }
+
+    stopAll();
+
     if (_audioPlayerProvider != nullptr)
     {
         delete _audioPlayerProvider;
@@ -144,17 +159,127 @@ AudioEngineImpl::~AudioEngineImpl()
         (*_engineObject)->Destroy(_engineObject);
     }
 
-    if (_onPauseListener != nullptr)
-    {
-        Director::getInstance()->getEventDispatcher()->removeEventListener(_onPauseListener);
-    }
-
-    if (_onResumeListener != nullptr)
-    {
-        Director::getInstance()->getEventDispatcher()->removeEventListener(_onResumeListener);
-    }
-
     __impl = nullptr;
+}
+
+uint32_t AudioEngineImpl::nextGeneration()
+{
+    return _nextGeneration++;
+}
+
+std::shared_ptr<AudioEngineImpl::AudioEntry> AudioEngineImpl::findEntry(int audioID)
+{
+    std::lock_guard<std::mutex> lk(_mutex);
+    auto iter = _audioEntries.find(audioID);
+    if (iter != _audioEntries.end() && !iter->second->isDestroyed)
+    {
+        return iter->second;
+    }
+    return nullptr;
+}
+
+void AudioEngineImpl::destroyEntry(int audioID, uint32_t generation)
+{
+    std::lock_guard<std::mutex> lk(_mutex);
+
+    auto entryIter = _audioEntries.find(audioID);
+    if (entryIter == _audioEntries.end())
+    {
+        return;
+    }
+    auto entry = entryIter->second;
+    if (entry->generation != generation)
+    {
+        return;
+    }
+    if (entry->isDestroyed)
+    {
+        return;
+    }
+
+    entry->isDestroyed = true;
+    _audioEntries.erase(entryIter);
+
+    auto playerIter = _audioPlayers.find(audioID);
+    if (playerIter != _audioPlayers.end())
+    {
+        _audioPlayers.erase(playerIter);
+    }
+
+    _urlAudioPlayersNeedResume.erase(audioID);
+
+    auto cbIter = _callbackMap.find(audioID);
+    if (cbIter != _callbackMap.end())
+    {
+        _callbackMap.erase(cbIter);
+    }
+
+    AudioEngine::remove(audioID);
+}
+
+void AudioEngineImpl::onPlayEvent(int audioID, uint32_t generation, IAudioPlayer::State playerState)
+{
+    if (playerState != IAudioPlayer::State::OVER && playerState != IAudioPlayer::State::STOPPED)
+    {
+        ALOGV("Ignore state: %d", static_cast<int>(playerState));
+        return;
+    }
+
+    std::shared_ptr<AudioEntry> entry;
+    std::string filePath;
+    bool isOver = (playerState == IAudioPlayer::State::OVER);
+    std::function<void(int, const std::string&)> finishCallback;
+
+    {
+        std::lock_guard<std::mutex> lk(_mutex);
+
+        auto entryIter = _audioEntries.find(audioID);
+        if (entryIter == _audioEntries.end())
+        {
+            ALOGV("onPlayEvent: audioID=%d not found, generation=%u", audioID, generation);
+            return;
+        }
+        entry = entryIter->second;
+        if (entry->generation != generation)
+        {
+            ALOGV("onPlayEvent: audioID=%d generation mismatch (expected=%u, actual=%u)",
+                  audioID, generation, entry->generation);
+            return;
+        }
+        if (entry->isDestroyed)
+        {
+            ALOGV("onPlayEvent: audioID=%d already destroyed", audioID);
+            return;
+        }
+
+        if (entry->isStopping && playerState == IAudioPlayer::State::OVER)
+        {
+            ALOGV("onPlayEvent: audioID=%d is stopping, skip OVER callback", audioID);
+            return;
+        }
+
+        auto playerIter = _audioPlayers.find(audioID);
+        if (playerIter == _audioPlayers.end())
+        {
+            ALOGV("onPlayEvent: audioID=%d player not found", audioID);
+            return;
+        }
+
+        auto cbIter = _callbackMap.find(audioID);
+        if (cbIter != _callbackMap.end() && isOver)
+        {
+            finishCallback = cbIter->second;
+        }
+    }
+
+    if (isOver && finishCallback)
+    {
+        ALOGV("onPlayEvent: calling finishCallback for audioID=%d", audioID);
+        finishCallback(audioID, filePath);
+    }
+
+    ALOGV("Removing player id=%d, state:%d", audioID, (int)playerState);
+    destroyEntry(audioID, generation);
 }
 
 bool AudioEngineImpl::init()
@@ -177,7 +302,7 @@ bool AudioEngineImpl::init()
         // create output mix
         const SLInterfaceID outputMixIIDs[] = {};
         const SLboolean outputMixReqs[] = {};
-        result = (*_engineEngine)->CreateOutputMix(_engineEngine, &_outputMixObject, 0, outputMixIIDs, outputMixReqs);           
+        result = (*_engineEngine)->CreateOutputMix(_engineEngine, &_outputMixObject, 0, outputMixIIDs, outputMixReqs);
         if(SL_RESULT_SUCCESS != result){ ERRORLOG("create output mix fail"); break; }
 
         // realize the output mix
@@ -206,6 +331,7 @@ void AudioEngineImpl::onEnterBackground(EventCustom* event)
     }
 
     // pause UrlAudioPlayers which are playing.
+    std::lock_guard<std::mutex> lk(_mutex);
     for (auto&& e : _audioPlayers)
     {
         auto player = e.second;
@@ -228,15 +354,38 @@ void AudioEngineImpl::onEnterForeground(EventCustom* event)
     }
 
     // resume UrlAudioPlayers
-    for (auto&& iter : _urlAudioPlayersNeedResume)
+    std::unordered_map<int, IAudioPlayer*> playersToResume;
     {
-        iter.second->resume();
+        std::lock_guard<std::mutex> lk(_mutex);
+        playersToResume = _urlAudioPlayersNeedResume;
+        _urlAudioPlayersNeedResume.clear();
     }
-    _urlAudioPlayersNeedResume.clear();
+
+    for (auto&& iter : playersToResume)
+    {
+        bool isPlayerValid = false;
+        {
+            std::lock_guard<std::mutex> lk(_mutex);
+            auto playerIter = _audioPlayers.find(iter.first);
+            if (playerIter != _audioPlayers.end() && playerIter->second == iter->second)
+            {
+                auto entryIter = _audioEntries.find(iter.first);
+                if (entryIter != _audioEntries.end() && !entryIter->second->isDestroyed)
+                {
+                    isPlayerValid = true;
+                }
+            }
+        }
+        if (isPlayerValid)
+        {
+            iter.second->resume();
+        }
+    }
 }
 
 void AudioEngineImpl::setAudioFocusForAllPlayers(bool isFocus)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     for (const auto& e : _audioPlayers)
     {
         e.second->setAudioFocus(isFocus);
@@ -248,7 +397,7 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
     ALOGV("play2d, _audioPlayers.size=%d", (int)_audioPlayers.size());
     auto audioId = AudioEngine::INVALID_AUDIO_ID;
 
-    do 
+    do
     {
         if (_engineEngine == nullptr || _audioPlayerProvider == nullptr)
             break;
@@ -260,47 +409,28 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
         auto player = _audioPlayerProvider->getAudioPlayer(fullPath);
         if (player != nullptr)
         {
+            uint32_t generation = nextGeneration();
+            auto entry = std::make_shared<AudioEntry>();
+            entry->audioID = audioId;
+            entry->generation = generation;
+
             player->setId(audioId);
-            _audioPlayers.insert(std::make_pair(audioId, player));
 
-            player->setPlayEventCallback([this, player, filePath](IAudioPlayer::State state){
-
-                if (state != IAudioPlayer::State::OVER && state != IAudioPlayer::State::STOPPED)
-                {
-                    ALOGV("Ignore state: %d", static_cast<int>(state));
-                    return;
-                }
-
-                int id = player->getId();
-
-                ALOGV("Removing player id=%d, state:%d", id, (int)state);
-
-                AudioEngine::remove(id);
-                if (_audioPlayers.find(id) != _audioPlayers.end())
-                {
-                    _audioPlayers.erase(id);
-                }
-                if (_urlAudioPlayersNeedResume.find(id) != _urlAudioPlayersNeedResume.end())
-                {
-                    _urlAudioPlayersNeedResume.erase(id);
-                }
-
-                auto iter = _callbackMap.find(id);
-                if (iter != _callbackMap.end())
-                {
-                    if (state == IAudioPlayer::State::OVER)
-                    {
-                        iter->second(id, filePath);
-                    }
-                    _callbackMap.erase(iter);
-                }
+            player->setPlayEventCallback([this, audioId, generation](IAudioPlayer::State state){
+                onPlayEvent(audioId, generation, state);
             });
+
+            {
+                std::lock_guard<std::mutex> lk(_mutex);
+                _audioPlayers.insert(std::make_pair(audioId, player));
+                _audioEntries[audioId] = entry;
+            }
 
             player->setLoop(loop);
             player->setVolume(volume);
             player->setAudioFocus(__currentAudioFocus == AUDIOFOCUS_GAIN);
             player->play();
-        } 
+        }
         else
         {
             ALOGE("Oops, player is null ...");
@@ -308,7 +438,7 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
         }
 
         AudioEngine::_audioIDInfoMap[audioId].state = AudioEngine::AudioState::PLAYING;
-        
+
     } while (0);
 
     return audioId;
@@ -316,6 +446,7 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
 
 void AudioEngineImpl::setVolume(int audioID,float volume)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -326,6 +457,7 @@ void AudioEngineImpl::setVolume(int audioID,float volume)
 
 void AudioEngineImpl::setLoop(int audioID, bool loop)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -336,6 +468,7 @@ void AudioEngineImpl::setLoop(int audioID, bool loop)
 
 void AudioEngineImpl::pause(int audioID)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -346,6 +479,7 @@ void AudioEngineImpl::pause(int audioID)
 
 void AudioEngineImpl::resume(int audioID)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -356,10 +490,41 @@ void AudioEngineImpl::resume(int audioID)
 
 void AudioEngineImpl::stop(int audioID)
 {
-    auto iter = _audioPlayers.find(audioID);
-    if (iter != _audioPlayers.end())
+    ALOGV("stop: audioID=%d", audioID);
+    uint32_t generation = 0;
+    IAudioPlayer* player = nullptr;
+
     {
-        auto player = iter->second;
+        std::lock_guard<std::mutex> lk(_mutex);
+        auto playerIter = _audioPlayers.find(audioID);
+        if (playerIter == _audioPlayers.end())
+        {
+            ALOGV("stop: audioID=%d not found", audioID);
+            return;
+        }
+
+        auto entryIter = _audioEntries.find(audioID);
+        if (entryIter == _audioEntries.end() || entryIter->second->isDestroyed)
+        {
+            ALOGV("stop: audioID=%d already destroyed", audioID);
+            return;
+        }
+
+        auto entry = entryIter->second;
+        if (entry->isStopping)
+        {
+            ALOGV("stop: audioID=%d already stopping", audioID);
+            return;
+        }
+
+        entry->isStopping = true;
+        generation = entry->generation;
+        player = playerIter->second;
+    }
+
+    if (player != nullptr)
+    {
+        ALOGV("stop: calling player->stop() for audioID=%d", audioID);
         player->stop();
     }
 }
@@ -372,24 +537,35 @@ void AudioEngineImpl::stopAll()
     }
 
     // Create a temporary vector for storing all players since
-    // p->stop() will trigger _audioPlayers.erase, 
+    // p->stop() will trigger _audioPlayers.erase,
     // and it will cause a crash as it's already in for loop
-    std::vector<IAudioPlayer*> players;
-    players.reserve(_audioPlayers.size());
+    std::vector<std::pair<int, IAudioPlayer*>> players;
 
-    for (const auto& e : _audioPlayers)
     {
-        players.push_back(e.second);
+        std::lock_guard<std::mutex> lk(_mutex);
+        players.reserve(_audioPlayers.size());
+
+        for (const auto& e : _audioPlayers)
+        {
+            auto entryIter = _audioEntries.find(e.first);
+            if (entryIter != _audioEntries.end() && !entryIter->second->isDestroyed && !entryIter->second->isStopping)
+            {
+                entryIter->second->isStopping = true;
+                players.push_back(e);
+            }
+        }
     }
 
-    for (auto p : players)
+    for (auto& p : players)
     {
-        p->stop();
+        ALOGV("stopAll: calling player->stop() for audioID=%d", p.first);
+        p.second->stop();
     }
 }
 
 float AudioEngineImpl::getDuration(int audioID)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -401,6 +577,7 @@ float AudioEngineImpl::getDuration(int audioID)
 
 float AudioEngineImpl::getCurrentTime(int audioID)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -412,6 +589,7 @@ float AudioEngineImpl::getCurrentTime(int audioID)
 
 bool AudioEngineImpl::setCurrentTime(int audioID, float time)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     auto iter = _audioPlayers.find(audioID);
     if (iter != _audioPlayers.end())
     {
@@ -423,6 +601,7 @@ bool AudioEngineImpl::setCurrentTime(int audioID, float time)
 
 void AudioEngineImpl::setFinishCallback(int audioID, const std::function<void (int, const std::string &)> &callback)
 {
+    std::lock_guard<std::mutex> lk(_mutex);
     _callbackMap[audioID] = callback;
 }
 
@@ -451,8 +630,7 @@ void AudioEngineImpl::uncache(const std::string& filePath)
 {
     if (_audioPlayerProvider != nullptr)
     {
-        std::string fullPath = FileUtils::getInstance()->fullPathForFilename(filePath);
-        _audioPlayerProvider->clearPcmCache(fullPath);
+        _audioPlayerProvider->clearPcmCache(FileUtils::getInstance()->fullPathForFilename(filePath).c_str());
     }
 }
 
