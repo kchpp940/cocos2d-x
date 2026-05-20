@@ -211,9 +211,13 @@ void TransitionScene::onExit()
     
     Scene::onExit();
     
+    // Pause outScene's listeners BEFORE re-enabling the event dispatcher,
+    // to prevent any events from firing on the outgoing scene during the
+    // window between dispatcher re-enable and outScene listener pause.
+    _outScene->onExit();
+    
     // enable events while transitions
     _eventDispatcher->setEnabled(true);
-    _outScene->onExit();
 
     // _inScene should not receive the onEnter callback
     // only the onEnterTransitionDidFinish

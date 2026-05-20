@@ -58,9 +58,6 @@ _bottomBoundary(0.0f),
 _leftBoundary(0.0f),
 _rightBoundary(0.0f),
 _bePressed(false),
-_isInterceptTouch(false),
-_touchId(-1),
-_touchHandled(false),
 _childFocusCancelOffsetInInch(MOVE_INCH),
 _touchMovePreviousTimestamp(0),
 _touchTotalTimeThreshold(0.5f),
@@ -968,15 +965,9 @@ void ScrollView::handleMoveLogic(Touch *touch)
     }
     Vec3 delta3 = currPt - prevPt;
     Vec2 delta(delta3.x, delta3.y);
-    
-    if (!_scrolling && (std::abs(delta.x) > 0 || std::abs(delta.y) > 0))
-    {
-        _scrolling = true;
-        requestTouchOwnership(touch->getID());
-    }
-    
     scrollChildren(delta);
     
+    // Gather touch move information for speed calculation
     gatherTouchMove(delta);
 }
 
@@ -1025,11 +1016,9 @@ void ScrollView::handleReleaseLogic(Touch *touch)
 bool ScrollView::onTouchBegan(Touch *touch, Event *unusedEvent)
 {
     bool pass = Layout::onTouchBegan(touch, unusedEvent);
-    if (_hitted)
+    if (!_isInterceptTouch)
     {
-        _touchId = touch->getID();
-        _touchHandled = true;
-        if (!_isInterceptTouch)
+        if (_hitted)
         {
             handlePressLogic(touch);
         }
@@ -1039,10 +1028,6 @@ bool ScrollView::onTouchBegan(Touch *touch, Event *unusedEvent)
 
 void ScrollView::onTouchMoved(Touch *touch, Event *unusedEvent)
 {
-    if (_touchId != touch->getID() || !_touchHandled)
-    {
-        return;
-    }
     Layout::onTouchMoved(touch, unusedEvent);
     if (!_isInterceptTouch)
     {
@@ -1052,44 +1037,22 @@ void ScrollView::onTouchMoved(Touch *touch, Event *unusedEvent)
 
 void ScrollView::onTouchEnded(Touch *touch, Event *unusedEvent)
 {
-    if (_touchId != touch->getID() || !_touchHandled)
-    {
-        return;
-    }
     Layout::onTouchEnded(touch, unusedEvent);
     if (!_isInterceptTouch)
     {
         handleReleaseLogic(touch);
     }
-    else
-    {
-        requestTouchOwnership(touch->getID());
-        handleReleaseLogic(touch);
-    }
     _isInterceptTouch = false;
-    _touchHandled = false;
-    _touchId = -1;
 }
 
 void ScrollView::onTouchCancelled(Touch *touch, Event *unusedEvent)
 {
-    if (_touchId != touch->getID() || !_touchHandled)
-    {
-        return;
-    }
     Layout::onTouchCancelled(touch, unusedEvent);
     if (!_isInterceptTouch)
     {
         handleReleaseLogic(touch);
     }
-    else
-    {
-        requestTouchOwnership(touch->getID());
-        handleReleaseLogic(touch);
-    }
     _isInterceptTouch = false;
-    _touchHandled = false;
-    _touchId = -1;
 }
 
 void ScrollView::update(float dt)
@@ -1097,37 +1060,6 @@ void ScrollView::update(float dt)
     if (_autoScrolling)
     {
         processAutoScrolling(dt);
-    }
-}
-
-void ScrollView::requestTouchOwnership(int touchId)
-{
-    if (!_isInterceptTouch && _touchId == touchId)
-    {
-        _isInterceptTouch = true;
-    }
-    cancelChildTouchEvents(_innerContainer, touchId);
-}
-
-void ScrollView::cancelChildTouchEvents(Node* node, int touchId)
-{
-    if (!node)
-    {
-        return;
-    }
-    Widget* widget = dynamic_cast<Widget*>(node);
-    if (widget && widget != this)
-    {
-        if (widget->getTouchId() == touchId)
-        {
-            widget->setTouchOwned(true);
-            widget->cancelTouchByOwner(touchId);
-        }
-    }
-    const auto& children = node->getChildren();
-    for (auto& child : children)
-    {
-        cancelChildTouchEvents(child, touchId);
     }
 }
 
@@ -1147,36 +1079,31 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
         {
             _isInterceptTouch = true;
             _touchBeganPosition = touch->getLocation();
-            _touchId = touch->getID();
-            _touchHandled = true;
             handlePressLogic(touch);
         }
         break;
         case TouchEventType::MOVED:
         {
-            if (_touchId != touch->getID() || !_touchHandled)
-            {
-                return;
-            }
             _touchMovePosition = touch->getLocation();
+            // calculates move offset in points
             float offsetInInch = 0;
             switch (_direction)
             {
                 case Direction::HORIZONTAL:
-                    offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(_touchBeganPosition.x - touchPoint.x), 0.0f));
+                    offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(sender->getTouchBeganPosition().x - touchPoint.x), 0.0f));
                     break;
                 case Direction::VERTICAL:
-                    offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(_touchBeganPosition.y - touchPoint.y)));
+                    offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(sender->getTouchBeganPosition().y - touchPoint.y)));
                     break;
                 case Direction::BOTH:
-                    offsetInInch = convertDistanceFromPointToInch(_touchBeganPosition - touchPoint);
+                    offsetInInch = convertDistanceFromPointToInch(sender->getTouchBeganPosition() - touchPoint);
                     break;
                 default:
                     break;
             }
             if (offsetInInch > _childFocusCancelOffsetInInch)
             {
-                requestTouchOwnership(touch->getID());
+                sender->setHighlighted(false);
                 handleMoveLogic(touch);
             }
         }
@@ -1185,15 +1112,12 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
         case TouchEventType::CANCELED:
         case TouchEventType::ENDED:
         {
-            if (_touchId != touch->getID() || !_touchHandled)
-            {
-                return;
-            }
             _touchEndPosition = touch->getLocation();
             handleReleaseLogic(touch);
-            _isInterceptTouch = false;
-            _touchHandled = false;
-            _touchId = -1;
+            if (sender->isSwallowTouches())
+            {
+                _isInterceptTouch = false;
+            }
         }
         break;
     }

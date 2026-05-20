@@ -624,9 +624,6 @@ protected:
 
     virtual void interceptTouchEvent(Widget::TouchEventType event,Widget* sender,Touch *touch) override;
     
-    void requestTouchOwnership(int touchId);
-    void cancelChildTouchEvents(Node* node, int touchId);
-    
     void processScrollEvent(MoveDirection dir, bool bounce);
     void processScrollingEvent();
 	void processScrollingEndedEvent();
@@ -647,9 +644,6 @@ protected:
     float _rightBoundary;
 
     bool _bePressed;
-    bool _isInterceptTouch;
-    int _touchId;
-    bool _touchHandled;
 
     float _childFocusCancelOffsetInInch;
     

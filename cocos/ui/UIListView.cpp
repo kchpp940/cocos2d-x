@@ -633,33 +633,8 @@ void ListView::interceptTouchEvent(TouchEventType event, Widget *sender, Touch* 
             }
             parent = dynamic_cast<Widget*>(parent->getParent());
         }
-        if (sender->isHighlighted() && !sender->isTouchCancelled()) {
+        if (sender->isHighlighted()) {
             selectedItemEvent(event);
-        }
-    }
-    else
-    {
-        if (_touchId == touch->getID() && _touchHandled)
-        {
-            float offsetInInch = 0;
-            switch (_direction)
-            {
-                case Direction::HORIZONTAL:
-                    offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(_touchBeganPosition.x - touch->getLocation().x), 0.0f));
-                    break;
-                case Direction::VERTICAL:
-                    offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(_touchBeganPosition.y - touch->getLocation().y)));
-                    break;
-                case Direction::BOTH:
-                    offsetInInch = convertDistanceFromPointToInch(_touchBeganPosition - touch->getLocation());
-                    break;
-                default:
-                    break;
-            }
-            if (offsetInInch > _childFocusCancelOffsetInInch)
-            {
-                requestTouchOwnership(touch->getID());
-            }
         }
     }
 }

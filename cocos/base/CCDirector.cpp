@@ -913,6 +913,16 @@ void Director::popToSceneStackLevel(int level)
         }
 
         current->cleanup();
+        
+        // Safety: ensure all event listeners for the popped scene are removed,
+        // preventing dangling callbacks to nodes in cleaned-up scenes.
+        _eventDispatcher->removeEventListenersForTarget(current, true);
+        
+        // Safety: invalidate pending performFunctionInCocosThread callbacks
+        // bound to the popped scene, guarding against overridden cleanup()
+        // implementations that skip the parent call.
+        _scheduler->removeFunctionsForTarget(current);
+        
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
         auto sEngine = ScriptEngineManager::getInstance()->getScriptEngine();
         if (sEngine)
@@ -967,6 +977,11 @@ void Director::reset()
     
     // cleanup scheduler
     getScheduler()->unscheduleAll();
+    
+    // Purge all deferred functions from other threads. Any such function may hold
+    // captured references to nodes of the previous scene; executing them after
+    // reset() could trigger use-after-free or stale logic.
+    getScheduler()->removeAllFunctionsToBePerformedInCocosThread();
     
     // Remove all events
     if (_eventDispatcher)
@@ -1091,6 +1106,17 @@ void Director::setNextScene()
          if (_sendCleanupToScene && _runningScene)
          {
              _runningScene->cleanup();
+             
+             // Safety: ensure all event listeners associated with the old scene tree
+             // are removed, even if a derived class overrides cleanup() without calling
+             // the parent implementation. This prevents dangling callbacks to nodes
+             // in the replaced/popped scene from receiving touch, timer, or custom events.
+             _eventDispatcher->removeEventListenersForTarget(_runningScene, true);
+             
+             // Safety: invalidate any pending performFunctionInCocosThread callbacks
+             // bound to the old scene, in case a derived class overrode cleanup()
+             // without calling the parent implementation.
+             _scheduler->removeFunctionsForTarget(_runningScene);
          }
      }
 
