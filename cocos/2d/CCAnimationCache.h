@@ -32,6 +32,7 @@ THE SOFTWARE.
 #include "base/CCMap.h"
 #include "base/CCValue.h"
 #include "2d/CCAnimation.h"
+#include "renderer/CCTextureTracker.h"
 
 #include <string>
 
@@ -97,6 +98,15 @@ public:
      * @return A Animation that was previously added. If the name is not found it will return nil.
      */
     Animation* getAnimation(const std::string& name);
+
+    /** Returns the name of a Animation that was previously added.
+     * If the animation is not found it will return an empty string.
+     *
+     * @param animation The animation to find the name for.
+     * @return The name of the animation, or empty string if not found.
+     * @since v3.17
+     */
+    std::string getAnimationName(Animation* animation) const;
 
     /** Adds an animation from an NSDictionary.
      * Make sure that the frames were previously loaded in the SpriteFrameCache.

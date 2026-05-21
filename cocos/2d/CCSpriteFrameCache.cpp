@@ -31,6 +31,7 @@ THE SOFTWARE.
 #include "2d/CCSpriteFrameCache.h"
 
 #include <vector>
+#include "renderer/CCTextureTracker.h"
 
 
 #include "2d/CCSprite.h"
@@ -270,6 +271,7 @@ void SpriteFrameCache::addSpriteFramesWithDictionary(ValueMap& dictionary, Textu
         }
         // add sprite frame
         _spriteFramesCache.insertFrame(plist, spriteFrameName, spriteFrame);
+        TextureTracker::getInstance()->trackSpriteFrameLoad(spriteFrameName, spriteFrame, plist);
     }
     _spriteFramesCache.markPlistFull(plist, true);
     CC_SAFE_DELETE(image);
@@ -406,6 +408,7 @@ void SpriteFrameCache::addSpriteFrame(SpriteFrame* frame, const std::string& fra
 {
     CCASSERT(frame, "frame should not be nil");
     _spriteFramesCache.insertFrame("by#addSpriteFrame()", frameName, frame);
+    TextureTracker::getInstance()->trackSpriteFrameLoad(frameName, frame, "by#addSpriteFrame()");
 }
 
 void SpriteFrameCache::removeSpriteFrames()
@@ -454,6 +457,7 @@ void SpriteFrameCache::removeSpriteFrameByName(const std::string& name)
         _spriteFramesAliases.erase(key);
     }
 
+    TextureTracker::getInstance()->removeSpriteFrameByName(name);
     _spriteFramesCache.eraseFrame(name);
 }
 
@@ -541,6 +545,10 @@ SpriteFrame* SpriteFrameCache::getSpriteFrameByName(const std::string& name)
         {
             CCLOG("cocos2d: SpriteFrameCache: Frame '%s' isn't found", name.c_str());
         }
+    }
+    if (frame)
+    {
+        TextureTracker::getInstance()->trackSpriteFrameUse(name);
     }
     return frame;
 }

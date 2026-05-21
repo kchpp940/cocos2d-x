@@ -38,6 +38,7 @@ THE SOFTWARE.
 #include "base/CCRef.h"
 #include "base/CCValue.h"
 #include "base/CCMap.h"
+#include "renderer/CCTextureTracker.h"
 
 NS_CC_BEGIN
 

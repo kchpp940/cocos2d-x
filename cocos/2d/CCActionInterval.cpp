@@ -34,11 +34,13 @@ THE SOFTWARE.
 #include "2d/CCNode.h"
 #include "2d/CCSpriteFrame.h"
 #include "2d/CCActionInstant.h"
+#include "2d/CCAnimationCache.h"
 #include "base/CCDirector.h"
 #include "base/CCEventCustom.h"
 #include "base/CCEventDispatcher.h"
 #include "platform/CCStdC.h"
 #include "base/CCScriptSupport.h"
+#include "renderer/CCTextureTracker.h"
 
 NS_CC_BEGIN
 
@@ -2584,6 +2586,12 @@ void Animate::startWithTarget(Node *target)
     }
     _nextFrame = 0;
     _executedLoops = 0;
+
+    std::string animName = AnimationCache::getInstance()->getAnimationName(_animation);
+    if (!animName.empty())
+    {
+        TextureTracker::getInstance()->trackAnimationPlay(animName, target);
+    }
 }
 
 void Animate::stop()
@@ -2593,6 +2601,12 @@ void Animate::stop()
         auto blend = static_cast<Sprite*>(_target)->getBlendFunc();
         static_cast<Sprite*>(_target)->setSpriteFrame(_origFrame);
         static_cast<Sprite*>(_target)->setBlendFunc(blend);
+    }
+
+    std::string animName = AnimationCache::getInstance()->getAnimationName(_animation);
+    if (!animName.empty() && _target)
+    {
+        TextureTracker::getInstance()->trackAnimationStop(animName, _target);
     }
 
     ActionInterval::stop();

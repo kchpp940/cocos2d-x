@@ -16,6 +16,8 @@ set(COCOS_RENDERER_HEADER
     renderer/CCTextureAtlas.h
     renderer/CCTextureCache.h
     renderer/CCTextureCube.h
+    renderer/CCTextureDebugPanel.h
+    renderer/CCTextureTracker.h
     renderer/CCTextureUtils.h
     renderer/CCTrianglesCommand.h
     renderer/ccShaders.h
@@ -56,6 +58,8 @@ set(COCOS_RENDERER_SRC
     renderer/CCTextureAtlas.cpp
     renderer/CCTextureCache.cpp
     renderer/CCTextureCube.cpp
+    renderer/CCTextureDebugPanel.cpp
+    renderer/CCTextureTracker.cpp
     renderer/CCTextureUtils.cpp
     renderer/CCTrianglesCommand.cpp
     renderer/ccShaders.cpp

@@ -43,6 +43,8 @@ THE SOFTWARE.
 #include "2d/CCFontFreeType.h"
 #include "2d/CCLabelAtlas.h"
 #include "renderer/CCTextureCache.h"
+#include "renderer/CCTextureDebugPanel.h"
+#include "renderer/CCTextureTracker.h"
 #include "renderer/CCRenderer.h"
 #include "renderer/CCRenderState.h"
 #include "2d/CCCamera.h"
@@ -310,6 +312,12 @@ void Director::drawScene()
     }
     
    _renderer->render();
+
+    auto debugPanel = TextureDebugPanel::getInstance();
+    if (debugPanel && debugPanel->isEnabled())
+    {
+        debugPanel->render();
+    }
 
     _eventDispatcher->dispatchEvent(_eventAfterDraw);
 
@@ -823,6 +831,8 @@ void Director::replaceScene(Scene *scene)
     _scenesStack.replace(index, scene);
 
     _nextScene = scene;
+    
+    TextureTracker::getInstance()->clearAllNodeSceneMembership();
 }
 
 void Director::pushScene(Scene *scene)
@@ -865,6 +875,8 @@ void Director::popScene()
         _sendCleanupToScene = true;
         _nextScene = _scenesStack.at(c - 1);
     }
+    
+    TextureTracker::getInstance()->clearAllNodeSceneMembership();
 }
 
 void Director::popToRootScene()
@@ -1106,6 +1118,11 @@ void Director::setNextScene()
     {
         _runningScene->onEnter();
         _runningScene->onEnterTransitionDidFinish();
+    }
+    
+    if (_textureDebugPanel && _textureDebugPanel->isVisible())
+    {
+        _textureDebugPanel->refresh();
     }
     
     _eventDispatcher->dispatchEvent(_afterSetNextScene);
@@ -1421,6 +1438,17 @@ void Director::setAnimationInterval(float interval, SetIntervalReason reason)
         stopAnimation();
         startAnimation(reason);
     }
+}
+
+TextureDebugPanel* Director::getTextureDebugPanel() const
+{
+    return TextureDebugPanel::getInstance();
+}
+
+void Director::toggleTextureDebugPanel()
+{
+    auto panel = TextureDebugPanel::getInstance();
+    panel->toggleVisibility();
 }
 
 NS_CC_END

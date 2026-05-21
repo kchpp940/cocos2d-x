@@ -40,6 +40,7 @@ THE SOFTWARE.
 #include "base/CCRef.h"
 #include "renderer/CCTexture2D.h"
 #include "platform/CCImage.h"
+#include "renderer/CCTextureTracker.h"
 
 #if CC_ENABLE_CACHE_TEXTURE_DATA
     #include <list>

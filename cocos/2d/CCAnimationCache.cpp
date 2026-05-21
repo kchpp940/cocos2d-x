@@ -28,6 +28,7 @@ THE SOFTWARE.
 #include "2d/CCAnimationCache.h"
 #include "2d/CCSpriteFrameCache.h"
 #include "platform/CCFileUtils.h"
+#include "renderer/CCTextureTracker.h"
 
 using namespace std;
 
@@ -68,6 +69,7 @@ AnimationCache::~AnimationCache()
 void AnimationCache::addAnimation(Animation *animation, const std::string& name)
 {
     _animations.insert(name, animation);
+    TextureTracker::getInstance()->trackAnimationLoad(name, animation);
 }
 
 void AnimationCache::removeAnimation(const std::string& name)
@@ -75,12 +77,30 @@ void AnimationCache::removeAnimation(const std::string& name)
     if (name.empty())
         return;
 
+    TextureTracker::getInstance()->removeAnimationByName(name);
     _animations.erase(name);
 }
 
 Animation* AnimationCache::getAnimation(const std::string& name)
 {
-    return _animations.at(name);
+    Animation* anim = _animations.at(name);
+    if (anim)
+    {
+        TextureTracker::getInstance()->trackAnimationUse(name);
+    }
+    return anim;
+}
+
+std::string AnimationCache::getAnimationName(Animation* animation) const
+{
+    for (const auto& pair : _animations)
+    {
+        if (pair.second == animation)
+        {
+            return pair.first;
+        }
+    }
+    return "";
 }
 
 void AnimationCache::parseVersion1(const ValueMap& animations)

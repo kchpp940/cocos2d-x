@@ -180,7 +180,10 @@ void TextureCache::addImageAsync(const std::string &path, const std::function<vo
 
     auto it = _textures.find(fullpath);
     if (it != _textures.end())
+    {
         texture = it->second;
+        TextureTracker::getInstance()->trackTextureCacheHit(fullpath, texture);
+    }
 
     if (texture != nullptr)
     {
@@ -345,6 +348,8 @@ void TextureCache::addImageAsyncCallBack(float /*dt*/)
                 _textures.emplace(asyncStruct->filename, texture);
                 texture->retain();
 
+                TextureTracker::getInstance()->trackTextureLoad(asyncStruct->filename, texture, ResourceSource::FILE);
+
                 texture->autorelease();
                 // ETC1 ALPHA supports.
                 if (asyncStruct->imageAlpha.getFileType() == Image::Format::ETC) {
@@ -393,7 +398,10 @@ Texture2D * TextureCache::addImage(const std::string &path)
     }
     auto it = _textures.find(fullpath);
     if (it != _textures.end())
+    {
         texture = it->second;
+        TextureTracker::getInstance()->trackTextureCacheHit(fullpath, texture);
+    }
 
     if (!texture)
     {
@@ -416,6 +424,7 @@ Texture2D * TextureCache::addImage(const std::string &path)
 #endif
                 // texture already retained, no need to re-retain it
                 _textures.emplace(fullpath, texture);
+                TextureTracker::getInstance()->trackTextureLoad(fullpath, texture, ResourceSource::FILE);
 
                 //-- ANDROID ETC1 ALPHA SUPPORTS.
                 std::string alphaFullPath = path + s_etc1AlphaFileSuffix;
@@ -472,6 +481,7 @@ Texture2D* TextureCache::addImage(Image *image, const std::string &key)
         auto it = _textures.find(key);
         if (it != _textures.end()) {
             texture = it->second;
+            TextureTracker::getInstance()->trackTextureCacheHit(key, texture);
             break;
         }
 
@@ -482,6 +492,7 @@ Texture2D* TextureCache::addImage(Image *image, const std::string &key)
             if (texture->initWithImage(image))
             {
                 _textures.emplace(key, texture);
+                TextureTracker::getInstance()->trackTextureLoad(key, texture, ResourceSource::IMAGE);
             }
             else
             {
@@ -560,6 +571,7 @@ void TextureCache::removeUnusedTextures()
         if (tex->getReferenceCount() == 1) {
             CCLOG("cocos2d: TextureCache: removing unused texture: %s", it->first.c_str());
 
+            TextureTracker::getInstance()->removeTextureByPath(it->first);
             tex->release();
             it = _textures.erase(it);
         }
@@ -579,6 +591,7 @@ void TextureCache::removeTexture(Texture2D* texture)
 
     for (auto it = _textures.cbegin(); it != _textures.cend(); /* nothing */) {
         if (it->second == texture) {
+            TextureTracker::getInstance()->removeTextureByPath(it->first);
             it->second->release();
             it = _textures.erase(it);
             break;
@@ -599,6 +612,7 @@ void TextureCache::removeTextureForKey(const std::string &textureKeyName)
     }
 
     if (it != _textures.end()) {
+        TextureTracker::getInstance()->removeTextureByPath(it->first);
         it->second->release();
         _textures.erase(it);
     }
@@ -615,7 +629,10 @@ Texture2D* TextureCache::getTextureForKey(const std::string &textureKeyName) con
     }
 
     if (it != _textures.end())
+    {
+        TextureTracker::getInstance()->trackTextureCacheHit(key, it->second);
         return it->second;
+    }
     return nullptr;
 }
 

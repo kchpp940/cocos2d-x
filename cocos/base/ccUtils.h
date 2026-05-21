@@ -214,6 +214,15 @@ namespace utils
     * @lua NA
     */
     CC_DLL std::vector<int> parseIntegerList(const std::string &intsString);
+
+    /**
+    @brief Converts a byte size to a human-readable string.
+    @param sizeInBytes The size in bytes.
+    @return A human-readable string like "1.5 MB" or "512 KB".
+    * @js NA
+    * @lua NA
+    */
+    CC_DLL std::string getSizeString(size_t sizeInBytes);
 }
 
 NS_CC_END
