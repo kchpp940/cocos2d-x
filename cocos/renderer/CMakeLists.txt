@@ -11,6 +11,7 @@ set(COCOS_RENDERER_HEADER
     renderer/CCRenderCommandPool.h
     renderer/CCRenderState.h
     renderer/CCRenderer.h
+    renderer/CCResourceCache.h
     renderer/CCTechnique.h
     renderer/CCTexture2D.h
     renderer/CCTextureAtlas.h

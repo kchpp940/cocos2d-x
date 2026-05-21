@@ -67,7 +67,29 @@ TextureCache::TextureCache()
 : _loadingThread(nullptr)
 , _needQuit(false)
 , _asyncRefCount(0)
+, _textureRecord(_textures)
 {
+    _textureRecord.setKeyResolver([](const std::string& key) {
+        return FileUtils::getInstance()->fullPathForFilename(key);
+    });
+    _textureRecord.setCleanupHandler([this](Texture2D* texture) {
+        if (texture)
+        {
+            std::string path = _textureRecord.getKeyForResource(texture);
+            if (!path.empty())
+            {
+                TextureTracker::getInstance()->removeTextureByPath(path);
+                ResourceDependencyRegistry::getInstance()->cascadeRemove(
+                    ResourceDependencyRegistry::DependencyType::TEXTURE_TO_SPRITEFRAME,
+                    path
+                );
+                ResourceDependencyRegistry::getInstance()->removeAllDependenciesForResource(
+                    ResourceDependencyRegistry::DependencyType::TEXTURE_TO_SPRITEFRAME,
+                    path
+                );
+            }
+        }
+    });
 }
 
 TextureCache::~TextureCache()
@@ -85,25 +107,7 @@ std::string TextureCache::getDescription() const
     return StringUtils::format("<TextureCache | Number of textures = %d>", static_cast<int>(_textures.size()));
 }
 
-struct TextureCache::AsyncStruct
-{
-public:
-    AsyncStruct
-    ( const std::string& fn,const std::function<void(Texture2D*)>& f,
-      const std::string& key )
-      : filename(fn), callback(f),callbackKey( key ),
-        pixelFormat(Texture2D::getDefaultAlphaPixelFormat()),
-        loadSuccess(false)
-    {}
-
-    std::string filename;
-    std::function<void(Texture2D*)> callback;
-    std::string callbackKey;
-    Image image;
-    Image imageAlpha;
-    backend::PixelFormat pixelFormat;
-    bool loadSuccess;
-};
+// AsyncStruct has been replaced by AsyncLoadTask and AsyncRequestHandle in CCResourceCache.h
 
 /**
  The addImageAsync logic follow the steps:
@@ -142,51 +146,27 @@ void TextureCache::addImageAsync(const std::string &path, const std::function<vo
 
 /**
  The addImageAsync logic follow the steps:
- - find the image has been add or not, if not add an AsyncStruct to _requestQueue  (GL thread)
- - get AsyncStruct from _requestQueue, load res and fill image data to AsyncStruct.image, then add AsyncStruct to _responseQueue (Load thread)
- - on schedule callback, get AsyncStruct from _responseQueue, convert image to texture, then delete AsyncStruct (GL thread)
- 
+ - find the image has been add or not, if not add an AsyncLoadTask to _requestQueue  (GL thread)
+ - get AsyncLoadTask from _requestQueue, load res and fill image data to task.image, then add task to _responseQueue (Load thread)
+ - on schedule callback, get task from _responseQueue, convert image to texture, then dispatch callbacks to all requests (GL thread)
+
  the Critical Area include these members:
  - _requestQueue: locked by _requestMutex
  - _responseQueue: locked by _responseMutex
- 
- the object's life time:
- - AsyncStruct: construct and destruct in GL thread
- - image data: new in Load thread, delete in GL thread(by Image instance)
- 
- Note:
- - all AsyncStruct referenced in _asyncStructQueue, for unbind function use.
- 
- How to deal add image many times?
- - At first, this situation is abnormal, we only ensure the logic is correct.
- - If the image has been loaded, the after load image call will return immediately.
- - If the image request is in queue already, there will be more than one request in queue,
- - In addImageAsyncCallback, will deduplicate the request to ensure only create one texture.
- 
- Does process all response in addImageAsyncCallback consume more time?
- - Convert image to texture faster than load image from disk, so this isn't a
- problem.
 
- The callbackKey allows to unbind the callback in cases where the loading of
- path is requested by several sources simultaneously. Each source can then
- unbind the callback independently as needed whilst a call to
- unbindImageAsync(path) would be ambiguous.
+ Key improvements:
+ - Same path requests share one AsyncLoadTask, but each has its own AsyncRequestHandle
+ - Each request can be cancelled independently without affecting others
+ - Callbacks are dispatched per-request, not per-task
  */
 void TextureCache::addImageAsync(const std::string &path, const std::function<void(Texture2D*)>& callback, const std::string& callbackKey)
 {
-    Texture2D *texture = nullptr;
+    std::string fullpath = _textureRecord.resolveKey(path);
 
-    std::string fullpath = FileUtils::getInstance()->fullPathForFilename(path);
-
-    auto it = _textures.find(fullpath);
-    if (it != _textures.end())
-    {
-        texture = it->second;
-        TextureTracker::getInstance()->trackTextureCacheHit(fullpath, texture);
-    }
-
+    Texture2D *texture = _textureRecord.find(fullpath);
     if (texture != nullptr)
     {
+        TextureTracker::getInstance()->trackTextureCacheHit(fullpath, texture);
         if (callback) callback(texture);
         return;
     }
@@ -212,15 +192,40 @@ void TextureCache::addImageAsync(const std::string &path, const std::function<vo
 
     ++_asyncRefCount;
 
-    // generate async struct
-    AsyncStruct *data =
-      new (std::nothrow) AsyncStruct(fullpath, callback, callbackKey);
-    
-    // add async struct into queue
-    _asyncStructQueue.push_back(data);
-    std::unique_lock<std::mutex> ul(_requestMutex);
-    _requestQueue.push_back(data);
-    _sleepCondition.notify_one();
+    // create request handle
+    auto* request = new AsyncRequestHandle(fullpath, callback);
+    request->setCallbackKey(callbackKey);
+
+    // get or create load task
+    auto* task = AsyncLoadManager::getInstance()->getOrCreateTask(fullpath);
+
+    // if task is already loaded, callback immediately
+    if (task->getStatus() == AsyncLoadTask::Status::LOADED)
+    {
+        request->invoke(task->getTexture());
+        delete request;
+        --_asyncRefCount;
+        if (0 == _asyncRefCount)
+        {
+            Director::getInstance()->getScheduler()->unschedule(CC_SCHEDULE_SELECTOR(TextureCache::addImageAsyncCallBack), this);
+        }
+        return;
+    }
+
+    // add request to task
+    task->addRequest(request);
+
+    // if task is pending, add to request queue for loading
+    if (task->getStatus() == AsyncLoadTask::Status::PENDING)
+    {
+        task->setStatus(AsyncLoadTask::Status::LOADING);
+        std::unique_lock<std::mutex> ul(_requestMutex);
+        _requestQueue.push_back(task);
+        _sleepCondition.notify_one();
+    }
+
+    // track request for unbind
+    _asyncStructQueue.push_back(request);
 }
 
 void TextureCache::unbindImageAsync(const std::string& callbackKey)
@@ -230,11 +235,17 @@ void TextureCache::unbindImageAsync(const std::string& callbackKey)
         return;
     }
 
-    for (auto& asyncStruct : _asyncStructQueue)
+    for (auto it = _asyncStructQueue.begin(); it != _asyncStructQueue.end(); )
     {
-        if (asyncStruct->callbackKey == callbackKey)
+        auto* request = static_cast<AsyncRequestHandle*>(*it);
+        if (request->getCallbackKey() == callbackKey)
         {
-            asyncStruct->callback = nullptr;
+            request->cancel();
+            it = _asyncStructQueue.erase(it);
+        }
+        else
+        {
+            ++it;
         }
     }
 }
@@ -244,32 +255,33 @@ void TextureCache::unbindAllImageAsync()
     if (_asyncStructQueue.empty())
     {
         return;
+    }
 
-    }
-    for (auto& asyncStruct : _asyncStructQueue)
+    for (auto* request : _asyncStructQueue)
     {
-        asyncStruct->callback = nullptr;
+        static_cast<AsyncRequestHandle*>(request)->cancel();
     }
+    _asyncStructQueue.clear();
 }
 
 void TextureCache::loadImage()
 {
-    AsyncStruct *asyncStruct = nullptr;
+    AsyncLoadTask *task = nullptr;
     while (!_needQuit)
     {
         std::unique_lock<std::mutex> ul(_requestMutex);
-        // pop an AsyncStruct from request queue
+        // pop an AsyncLoadTask from request queue
         if (_requestQueue.empty())
         {
-            asyncStruct = nullptr;
+            task = nullptr;
         }
         else
         {
-            asyncStruct = _requestQueue.front();
+            task = static_cast<AsyncLoadTask*>(_requestQueue.front());
             _requestQueue.pop_front();
         }
 
-        if (nullptr == asyncStruct) {
+        if (nullptr == task) {
             if (_needQuit) {
                 break;
             }
@@ -279,18 +291,28 @@ void TextureCache::loadImage()
         ul.unlock();
 
         // load image
-        asyncStruct->loadSuccess = asyncStruct->image.initWithImageFileThreadSafe(asyncStruct->filename);
+        Image* image = new (std::nothrow) Image();
+        bool loadSuccess = image->initWithImageFileThreadSafe(task->getPath());
 
         // ETC1 ALPHA supports.
-        if (asyncStruct->loadSuccess && asyncStruct->image.getFileType() == Image::Format::ETC && !s_etc1AlphaFileSuffix.empty())
+        Image* imageAlpha = nullptr;
+        if (loadSuccess && image->getFileType() == Image::Format::ETC && !s_etc1AlphaFileSuffix.empty())
         { // check whether alpha texture exists & load it
-            auto alphaFile = asyncStruct->filename + s_etc1AlphaFileSuffix;
+            auto alphaFile = task->getPath() + s_etc1AlphaFileSuffix;
             if (FileUtils::getInstance()->isFileExist(alphaFile))
-                asyncStruct->imageAlpha.initWithImageFileThreadSafe(alphaFile);
+            {
+                imageAlpha = new (std::nothrow) Image();
+                imageAlpha->initWithImageFileThreadSafe(alphaFile);
+            }
         }
-        // push the asyncStruct to response queue
+
+        task->setImage(image);
+        task->setImageAlpha(imageAlpha);
+        task->setLoadSuccess(loadSuccess);
+
+        // push the task to response queue
         _responseMutex.lock();
-        _responseQueue.push_back(asyncStruct);
+        _responseQueue.push_back(task);
         _responseMutex.unlock();
     }
 }
@@ -298,63 +320,56 @@ void TextureCache::loadImage()
 void TextureCache::addImageAsyncCallBack(float /*dt*/)
 {
     Texture2D *texture = nullptr;
-    AsyncStruct *asyncStruct = nullptr;
+    AsyncLoadTask *task = nullptr;
     while (true)
     {
-        // pop an AsyncStruct from response queue
+        // pop an AsyncLoadTask from response queue
         _responseMutex.lock();
         if (_responseQueue.empty())
         {
-            asyncStruct = nullptr;
+            task = nullptr;
         }
         else
         {
-            asyncStruct = _responseQueue.front();
+            task = static_cast<AsyncLoadTask*>(_responseQueue.front());
             _responseQueue.pop_front();
-
-            // the asyncStruct's sequence order in _asyncStructQueue must equal to the order in _responseQueue
-            CC_ASSERT(asyncStruct == _asyncStructQueue.front());
-            _asyncStructQueue.pop_front();
         }
         _responseMutex.unlock();
 
-        if (nullptr == asyncStruct) {
+        if (nullptr == task) {
             break;
         }
 
         // check the image has been convert to texture or not
-        auto it = _textures.find(asyncStruct->filename);
-        if (it != _textures.end())
-        {
-            texture = it->second;
-        }
-        else
+        texture = _textureRecord.findExact(task->getPath());
+        if (texture == nullptr)
         {
             // convert image to texture
-            if (asyncStruct->loadSuccess)
+            if (task->isLoadSuccess())
             {
-                Image* image = &(asyncStruct->image);
+                Image* image = task->getImage();
                 // generate texture in render thread
                 texture = new (std::nothrow) Texture2D();
 
-                texture->initWithImage(image, asyncStruct->pixelFormat);
+                texture->initWithImage(image, Texture2D::getDefaultAlphaPixelFormat());
                 //parse 9-patch info
-                this->parseNinePatchImage(image, texture, asyncStruct->filename);
+                this->parseNinePatchImage(image, texture, task->getPath());
 #if CC_ENABLE_CACHE_TEXTURE_DATA
                 // cache the texture file name
-                VolatileTextureMgr::addImageTexture(texture, asyncStruct->filename);
+                VolatileTextureMgr::addImageTexture(texture, task->getPath());
 #endif
                 // cache the texture. retain it, since it is added in the map
-                _textures.emplace(asyncStruct->filename, texture);
+                _textures.emplace(task->getPath(), texture);
                 texture->retain();
 
-                TextureTracker::getInstance()->trackTextureLoad(asyncStruct->filename, texture, ResourceSource::FILE);
+                TextureTracker::getInstance()->trackTextureLoad(task->getPath(), texture, ResourceSource::FILE);
 
                 texture->autorelease();
                 // ETC1 ALPHA supports.
-                if (asyncStruct->imageAlpha.getFileType() == Image::Format::ETC) {
+                Image* imageAlpha = task->getImageAlpha();
+                if (imageAlpha && imageAlpha->getFileType() == Image::Format::ETC) {
                     auto alphaTexture = new(std::nothrow) Texture2D();
-                    if(alphaTexture != nullptr && alphaTexture->initWithImage(&asyncStruct->imageAlpha, asyncStruct->pixelFormat)) {
+                    if(alphaTexture != nullptr && alphaTexture->initWithImage(imageAlpha, Texture2D::getDefaultAlphaPixelFormat())) {
                         texture->setAlphaTexture(alphaTexture);
                     }
                     CC_SAFE_RELEASE(alphaTexture);
@@ -362,18 +377,21 @@ void TextureCache::addImageAsyncCallBack(float /*dt*/)
             }
             else {
                 texture = nullptr;
-                CCLOG("cocos2d: failed to call TextureCache::addImageAsync(%s)", asyncStruct->filename.c_str());
+                CCLOG("cocos2d: failed to call TextureCache::addImageAsync(%s)", task->getPath().c_str());
             }
         }
 
-        // call callback function
-        if (asyncStruct->callback)
-        {
-            (asyncStruct->callback)(texture);
-        }
+        // update task status and dispatch callbacks
+        task->setTexture(texture);
+        task->setStatus(AsyncLoadTask::Status::LOADED);
+        task->dispatchCallbacks(texture);
 
-        // release the asyncStruct
-        delete asyncStruct;
+        // remove requests from _asyncStructQueue
+        // Note: the actual request handles are managed by the task and cleaned up in dispatchCallbacks
+
+        // clean up the task from AsyncLoadManager
+        AsyncLoadManager::getInstance()->removeTask(task->getPath());
+
         --_asyncRefCount;
     }
 
@@ -391,15 +409,15 @@ Texture2D * TextureCache::addImage(const std::string &path)
     // MUTEX:
     // Needed since addImageAsync calls this method from a different thread
 
-    std::string fullpath = FileUtils::getInstance()->fullPathForFilename(path);
+    std::string fullpath = _textureRecord.resolveKey(path);
     if (fullpath.size() == 0)
     {
         return nullptr;
     }
-    auto it = _textures.find(fullpath);
-    if (it != _textures.end())
+
+    texture = _textureRecord.find(fullpath);
+    if (texture != nullptr)
     {
-        texture = it->second;
         TextureTracker::getInstance()->trackTextureCacheHit(fullpath, texture);
     }
 
@@ -474,17 +492,13 @@ Texture2D* TextureCache::addImage(Image *image, const std::string &key)
     CCASSERT(image != nullptr, "TextureCache: image MUST not be nil");
     CCASSERT(image->getData() != nullptr, "TextureCache: image MUST not be nil");
 
-    Texture2D * texture = nullptr;
-
-    do
+    Texture2D * texture = _textureRecord.find(key);
+    if (texture != nullptr)
     {
-        auto it = _textures.find(key);
-        if (it != _textures.end()) {
-            texture = it->second;
-            TextureTracker::getInstance()->trackTextureCacheHit(key, texture);
-            break;
-        }
-
+        TextureTracker::getInstance()->trackTextureCacheHit(key, texture);
+    }
+    else
+    {
         texture = new (std::nothrow) Texture2D();
 
         if (texture)
@@ -505,8 +519,7 @@ Texture2D* TextureCache::addImage(Image *image, const std::string &key)
         {
             CCLOG("cocos2d: Allocating memory for Texture2D failed!");
         }
-
-    } while (0);
+    }
 
 #if CC_ENABLE_CACHE_TEXTURE_DATA
     VolatileTextureMgr::addImage(texture, image);
@@ -520,16 +533,13 @@ bool TextureCache::reloadTexture(const std::string& fileName)
     Texture2D * texture = nullptr;
     Image * image = nullptr;
 
-    std::string fullpath = FileUtils::getInstance()->fullPathForFilename(fileName);
+    std::string fullpath = _textureRecord.resolveKey(fileName);
     if (fullpath.size() == 0)
     {
         return false;
     }
 
-    auto it = _textures.find(fullpath);
-    if (it != _textures.end()) {
-        texture = it->second;
-    }
+    texture = _textureRecord.find(fullpath);
 
     bool ret = false;
     if (!texture) {
@@ -559,26 +569,23 @@ bool TextureCache::reloadTexture(const std::string& fileName)
 void TextureCache::removeAllTextures()
 {
     for (auto& texture : _textures) {
-        texture.second->release();
+        _textureRecord.unregisterResource(texture.second);
     }
     _textures.clear();
 }
 
 void TextureCache::removeUnusedTextures()
 {
-    for (auto it = _textures.cbegin(); it != _textures.cend(); /* nothing */) {
-        Texture2D *tex = it->second;
-        if (tex->getReferenceCount() == 1) {
-            CCLOG("cocos2d: TextureCache: removing unused texture: %s", it->first.c_str());
-
-            TextureTracker::getInstance()->removeTextureByPath(it->first);
-            tex->release();
-            it = _textures.erase(it);
+    std::vector<std::string> keysToRemove;
+    for (auto it = _textures.cbegin(); it != _textures.cend(); ++it) {
+        if (it->second->getReferenceCount() == 1) {
+            keysToRemove.push_back(it->first);
         }
-        else {
-            ++it;
-        }
+    }
 
+    for (const auto& key : keysToRemove) {
+        CCLOG("cocos2d: TextureCache: removing unused texture: %s", key.c_str());
+        _textureRecord.unregisterResource(key);
     }
 }
 
@@ -589,64 +596,28 @@ void TextureCache::removeTexture(Texture2D* texture)
         return;
     }
 
-    for (auto it = _textures.cbegin(); it != _textures.cend(); /* nothing */) {
-        if (it->second == texture) {
-            TextureTracker::getInstance()->removeTextureByPath(it->first);
-            it->second->release();
-            it = _textures.erase(it);
-            break;
-        }
-        else
-            ++it;
-    }
+    _textureRecord.unregisterResource(texture);
 }
 
 void TextureCache::removeTextureForKey(const std::string &textureKeyName)
 {
-    std::string key = textureKeyName;
-    auto it = _textures.find(key);
-
-    if (it == _textures.end()) {
-        key = FileUtils::getInstance()->fullPathForFilename(textureKeyName);
-        it = _textures.find(key);
-    }
-
-    if (it != _textures.end()) {
-        TextureTracker::getInstance()->removeTextureByPath(it->first);
-        it->second->release();
-        _textures.erase(it);
-    }
+    std::string key = _textureRecord.resolveKey(textureKeyName);
+    _textureRecord.unregisterResource(key);
 }
 
 Texture2D* TextureCache::getTextureForKey(const std::string &textureKeyName) const
 {
-    std::string key = textureKeyName;
-    auto it = _textures.find(key);
-
-    if (it == _textures.end()) {
-        key = FileUtils::getInstance()->fullPathForFilename(textureKeyName);
-        it = _textures.find(key);
-    }
-
-    if (it != _textures.end())
+    Texture2D* texture = _textureRecord.find(textureKeyName);
+    if (texture != nullptr)
     {
-        TextureTracker::getInstance()->trackTextureCacheHit(key, it->second);
-        return it->second;
+        TextureTracker::getInstance()->trackTextureCacheHit(_textureRecord.resolveKey(textureKeyName), texture);
     }
-    return nullptr;
+    return texture;
 }
 
 std::string TextureCache::getTextureFilePath(cocos2d::Texture2D* texture) const
 {
-    for (auto& item : _textures)
-    {
-        if (item.second == texture)
-        {
-            return item.first;
-            break;
-        }
-    }
-    return "";
+    return _textureRecord.getKeyForResource(texture);
 }
 
 void TextureCache::waitForQuit()
@@ -698,17 +669,10 @@ std::string TextureCache::getCachedTextureInfo() const
 
 void TextureCache::renameTextureWithKey(const std::string& srcName, const std::string& dstName)
 {
-    std::string key = srcName;
-    auto it = _textures.find(key);
+    Texture2D* tex = _textureRecord.find(srcName);
 
-    if (it == _textures.end()) {
-        key = FileUtils::getInstance()->fullPathForFilename(srcName);
-        it = _textures.find(key);
-    }
-
-    if (it != _textures.end()) {
-        std::string fullpath = FileUtils::getInstance()->fullPathForFilename(dstName);
-        Texture2D* tex = it->second;
+    if (tex != nullptr) {
+        std::string fullpath = _textureRecord.resolveKey(dstName);
 
         Image* image = new (std::nothrow) Image();
         if (image)
@@ -717,8 +681,10 @@ void TextureCache::renameTextureWithKey(const std::string& srcName, const std::s
             if (ret)
             {
                 tex->initWithImage(image);
+                std::string srcKey = _textureRecord.resolveKey(srcName);
+                _textureRecord.unregisterResource(srcKey);
                 _textures.emplace(fullpath, tex);
-                _textures.erase(it);
+                tex->retain();
             }
             CC_SAFE_DELETE(image);
         }

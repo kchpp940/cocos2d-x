@@ -507,23 +507,6 @@ public:
      */
     bool isValid() const { return !_invalid; }
 
-    /**
-     * Gets the texture debug panel for runtime texture and SpriteFrame tracking.
-     * @return The texture debug panel instance.
-     * @since v3.17
-     * @lua NA
-     * @js NA
-     */
-    class TextureDebugPanel* getTextureDebugPanel() const;
-
-    /**
-     * Toggles the visibility of the texture debug panel.
-     * @since v3.17
-     * @lua NA
-     * @js NA
-     */
-    void toggleTextureDebugPanel();
-
 protected:
     void reset();
     

@@ -35,7 +35,6 @@ THE SOFTWARE.
 #include "2d/CCSpriteFrameCache.h"
 #include "renderer/CCTextureCache.h"
 #include "renderer/CCTexture2D.h"
-#include "renderer/CCTextureTracker.h"
 #include "renderer/CCRenderer.h"
 #include "base/CCDirector.h"
 #include "base/ccUTF8.h"
@@ -304,7 +303,6 @@ Sprite::Sprite()
 
 Sprite::~Sprite()
 {
-    TextureTracker::getInstance()->untrackSpriteNode(this);
     CC_SAFE_FREE(_trianglesVertex);
     CC_SAFE_FREE(_trianglesIndex);
     CC_SAFE_RELEASE(_spriteFrame);
@@ -1601,7 +1599,6 @@ void Sprite::setSpriteFrame(SpriteFrame *spriteFrame)
     // do not removed by SpriteFrameCache::removeUnusedSpriteFrames
     if (_spriteFrame != spriteFrame)
     {
-        TextureTracker::getInstance()->untrackSpriteNode(this);
         CC_SAFE_RELEASE(_spriteFrame);
         _spriteFrame = spriteFrame;
         spriteFrame->retain();
@@ -1629,8 +1626,6 @@ void Sprite::setSpriteFrame(SpriteFrame *spriteFrame)
         setAnchorPoint(spriteFrame->getAnchorPoint());
     if (spriteFrame->hasCenterRect())
         setCenterRect(spriteFrame->getCenterRect());
-
-    TextureTracker::getInstance()->trackSpriteNode(this);
 }
 
 void Sprite::setDisplayFrameWithAnimationName(const std::string& animationName, unsigned int frameIndex)

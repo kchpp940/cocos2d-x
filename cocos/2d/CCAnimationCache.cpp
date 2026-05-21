@@ -54,10 +54,44 @@ void AnimationCache::destroyInstance()
 
 bool AnimationCache::init()
 {
+    _animationRecord.setCleanupHandler([this](Animation* animation) {
+        if (animation)
+        {
+            std::string name = _animationRecord.getKeyForResource(animation);
+            if (!name.empty())
+            {
+                TextureTracker::getInstance()->removeAnimationByName(name);
+
+                ResourceDependencyRegistry::getInstance()->removeAllDependenciesForResource(
+                    ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+                    name
+                );
+
+                auto& frames = animation->getFrames();
+                for (auto& animFrame : frames)
+                {
+                    SpriteFrame* spriteFrame = animFrame->getSpriteFrame();
+                    if (spriteFrame)
+                    {
+                        std::string frameKey = SpriteFrameCache::getInstance()->getSpriteFrameName(spriteFrame);
+                        if (!frameKey.empty())
+                        {
+                            ResourceDependencyRegistry::getInstance()->removeDependency(
+                                ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+                                frameKey,
+                                name
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
     return true;
 }
 
 AnimationCache::AnimationCache()
+: _animationRecord(_animations)
 {
 }
 
@@ -68,8 +102,30 @@ AnimationCache::~AnimationCache()
 
 void AnimationCache::addAnimation(Animation *animation, const std::string& name)
 {
-    _animations.insert(name, animation);
-    TextureTracker::getInstance()->trackAnimationLoad(name, animation);
+    if (!_animationRecord.find(name))
+    {
+        _animationRecord.retainResource(animation);
+        _animations.insert(name, animation);
+        TextureTracker::getInstance()->trackAnimationLoad(name, animation);
+
+        auto& frames = animation->getFrames();
+        for (auto& animFrame : frames)
+        {
+            SpriteFrame* spriteFrame = animFrame->getSpriteFrame();
+            if (spriteFrame)
+            {
+                std::string frameKey = SpriteFrameCache::getInstance()->getSpriteFrameName(spriteFrame);
+                if (!frameKey.empty())
+                {
+                    ResourceDependencyRegistry::getInstance()->addDependency(
+                        ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+                        frameKey,
+                        name
+                    );
+                }
+            }
+        }
+    }
 }
 
 void AnimationCache::removeAnimation(const std::string& name)
@@ -77,13 +133,12 @@ void AnimationCache::removeAnimation(const std::string& name)
     if (name.empty())
         return;
 
-    TextureTracker::getInstance()->removeAnimationByName(name);
-    _animations.erase(name);
+    _animationRecord.unregisterResource(name);
 }
 
 Animation* AnimationCache::getAnimation(const std::string& name)
 {
-    Animation* anim = _animations.at(name);
+    Animation* anim = _animationRecord.find(name);
     if (anim)
     {
         TextureTracker::getInstance()->trackAnimationUse(name);
@@ -93,14 +148,20 @@ Animation* AnimationCache::getAnimation(const std::string& name)
 
 std::string AnimationCache::getAnimationName(Animation* animation) const
 {
-    for (const auto& pair : _animations)
+    return _animationRecord.getKeyForResource(animation);
+}
+
+void AnimationCache::removeAnimationsUsingSpriteFrame(const std::string& frameKey)
+{
+    auto animationNames = ResourceDependencyRegistry::getInstance()->getDependents(
+        ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+        frameKey
+    );
+
+    for (const auto& animName : animationNames)
     {
-        if (pair.second == animation)
-        {
-            return pair.first;
-        }
+        _animationRecord.unregisterResource(animName);
     }
-    return "";
 }
 
 void AnimationCache::parseVersion1(const ValueMap& animations)

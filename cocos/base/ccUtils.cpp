@@ -686,28 +686,6 @@ std::vector<int> parseIntegerList(const std::string &intsString) {
     return result;
 }
 
-std::string getSizeString(size_t sizeInBytes)
-{
-    char buf[64];
-    if (sizeInBytes >= 1024 * 1024 * 1024)
-    {
-        snprintf(buf, sizeof(buf), "%.2f GB", sizeInBytes / (1024.0f * 1024.0f * 1024.0f));
-    }
-    else if (sizeInBytes >= 1024 * 1024)
-    {
-        snprintf(buf, sizeof(buf), "%.2f MB", sizeInBytes / (1024.0f * 1024.0f));
-    }
-    else if (sizeInBytes >= 1024)
-    {
-        snprintf(buf, sizeof(buf), "%.2f KB", sizeInBytes / 1024.0f);
-    }
-    else
-    {
-        snprintf(buf, sizeof(buf), "%zu B", sizeInBytes);
-    }
-    return std::string(buf);
-}
-
 }
 
 NS_CC_END

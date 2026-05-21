@@ -36,6 +36,7 @@ THE SOFTWARE.
 
 #include "2d/CCSprite.h"
 #include "2d/CCAutoPolygon.h"
+#include "2d/CCAnimationCache.h"
 #include "platform/CCFileUtils.h"
 #include "base/CCNS.h"
 #include "base/ccMacros.h"
@@ -72,6 +73,21 @@ bool SpriteFrameCache::init()
 {
     _spriteFramesAliases.reserve(20);
     _spriteFramesCache.init();
+
+    ResourceDependencyRegistry::getInstance()->setCascadeRemover(
+        ResourceDependencyRegistry::DependencyType::TEXTURE_TO_SPRITEFRAME,
+        [this](const std::string& frameKey) {
+            this->removeSpriteFrameByName(frameKey);
+        }
+    );
+
+    ResourceDependencyRegistry::getInstance()->setCascadeRemover(
+        ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+        [this](const std::string& frameKey) {
+            AnimationCache::getInstance()->removeAnimationsUsingSpriteFrame(frameKey);
+        }
+    );
+
     return true;
 }
 
@@ -270,7 +286,7 @@ void SpriteFrameCache::addSpriteFramesWithDictionary(ValueMap& dictionary, Textu
             texture->addSpriteFrameCapInset(spriteFrame, parser.parseCapInset());
         }
         // add sprite frame
-        _spriteFramesCache.insertFrame(plist, spriteFrameName, spriteFrame);
+        _spriteFramesCache.insertFrame(plist, textureFileName, spriteFrameName, spriteFrame);
         TextureTracker::getInstance()->trackSpriteFrameLoad(spriteFrameName, spriteFrame, plist);
     }
     _spriteFramesCache.markPlistFull(plist, true);
@@ -407,7 +423,13 @@ bool SpriteFrameCache::isSpriteFramesWithFileLoaded(const std::string& plist) co
 void SpriteFrameCache::addSpriteFrame(SpriteFrame* frame, const std::string& frameName)
 {
     CCASSERT(frame, "frame should not be nil");
-    _spriteFramesCache.insertFrame("by#addSpriteFrame()", frameName, frame);
+    std::string texturePath;
+    Texture2D* texture = frame->getTexture();
+    if (texture)
+    {
+        texturePath = Director::getInstance()->getTextureCache()->getTextureFilePath(texture);
+    }
+    _spriteFramesCache.insertFrame("by#addSpriteFrame()", texturePath, frameName, frame);
     TextureTracker::getInstance()->trackSpriteFrameLoad(frameName, frame, "by#addSpriteFrame()");
 }
 
@@ -553,6 +575,24 @@ SpriteFrame* SpriteFrameCache::getSpriteFrameByName(const std::string& name)
     return frame;
 }
 
+std::string SpriteFrameCache::getSpriteFrameName(SpriteFrame* spriteFrame) const
+{
+    if (!spriteFrame)
+    {
+        return "";
+    }
+
+    const auto& frames = _spriteFramesCache.getSpriteFrames();
+    for (auto it = frames.cbegin(); it != frames.cend(); ++it)
+    {
+        if (it->second == spriteFrame)
+        {
+            return it->first;
+        }
+    }
+    return "";
+}
+
 void SpriteFrameCache::reloadSpriteFramesWithDictionary(ValueMap& dictionary, Texture2D *texture, const std::string &plist)
 {
     ValueMap& framesDict = dictionary["frames"].asValueMap();
@@ -567,6 +607,8 @@ void SpriteFrameCache::reloadSpriteFramesWithDictionary(ValueMap& dictionary, Te
 
     // check the format
     CCASSERT(format >= 0 && format <= 3, "format is not supported for SpriteFrameCache addSpriteFramesWithDictionary:textureFilename:");
+
+    auto textureFileName = Director::getInstance()->getTextureCache()->getTextureFilePath(texture);
 
     for (auto& iter : framesDict)
     {
@@ -656,7 +698,7 @@ void SpriteFrameCache::reloadSpriteFramesWithDictionary(ValueMap& dictionary, Te
         }
 
         // add sprite frame
-        _spriteFramesCache.insertFrame(plist, spriteFrameName, spriteFrame);
+        _spriteFramesCache.insertFrame(plist, textureFileName, spriteFrameName, spriteFrame);
     }
 }
 
@@ -722,32 +764,76 @@ bool SpriteFrameCache::reloadTexture(const std::string& plist)
 }
 
 
-void SpriteFrameCache::PlistFramesCache::insertFrame(const std::string &plist, const std::string &frame, SpriteFrame *spriteFrame)
+void SpriteFrameCache::PlistFramesCache::init()
 {
-    _spriteFrames.insert(frame, spriteFrame);   //add SpriteFrame
+    _spriteFrames.reserve(20);
+    clear();
 
-    _indexPlist2Frames[plist].insert(frame);    //insert index plist->[frameName]
-    _indexFrame2plist[frame] = plist;           //insert index frameName->plist
+    _dependencyIndex.setResourceRemover([this](const std::string& frame) {
+        this->eraseFrame(frame);
+    });
+}
+
+void SpriteFrameCache::PlistFramesCache::markPlistFull(const std::string &plist, bool full)
+{
+    _dependencyIndex.markGroupFull(plist, full);
+}
+
+bool SpriteFrameCache::PlistFramesCache::isPlistFull(const std::string &plist) const
+{
+    return _dependencyIndex.isGroupFull(plist);
+}
+
+void SpriteFrameCache::PlistFramesCache::insertFrame(const std::string &plist, const std::string &texturePath, const std::string &frame, SpriteFrame *spriteFrame)
+{
+    _spriteFrames.insert(frame, spriteFrame);
+
+    _dependencyIndex.addDependency(frame, plist);
+
+    if (!texturePath.empty())
+    {
+        ResourceDependencyRegistry::getInstance()->addDependency(
+            ResourceDependencyRegistry::DependencyType::TEXTURE_TO_SPRITEFRAME,
+            texturePath,
+            frame
+        );
+    }
 }
 
 bool SpriteFrameCache::PlistFramesCache::eraseFrame(const std::string &frame)
 {
-    _spriteFrames.erase(frame);                             //drop SpriteFrame
-    auto itFrame = _indexFrame2plist.find(frame);
-    if (itFrame != _indexFrame2plist.end())
+    std::string plist = _dependencyIndex.getDependencyForKey(frame);
+    if (!plist.empty())
     {
-        auto plist = itFrame->second;
         markPlistFull(plist, false);
-        _indexPlist2Frames[plist].erase(frame);             //update index plist->[frameNames]
-        _indexFrame2plist.erase(itFrame);                   //update index frame->plist
-        // erase plist index if all frames was erased
-        if (_indexFrame2plist.empty())
-        {
-            _indexPlist2Frames.erase(plist);
-        }
-        return true;
     }
-    return false;
+
+    auto texturePaths = ResourceDependencyRegistry::getInstance()->getDependencies(
+        ResourceDependencyRegistry::DependencyType::TEXTURE_TO_SPRITEFRAME,
+        frame
+    );
+    for (const auto& texturePath : texturePaths)
+    {
+        ResourceDependencyRegistry::getInstance()->removeDependency(
+            ResourceDependencyRegistry::DependencyType::TEXTURE_TO_SPRITEFRAME,
+            texturePath,
+            frame
+        );
+    }
+
+    ResourceDependencyRegistry::getInstance()->cascadeRemove(
+        ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+        frame
+    );
+    ResourceDependencyRegistry::getInstance()->removeAllDependenciesForResource(
+        ResourceDependencyRegistry::DependencyType::SPRITEFRAME_TO_ANIMATION,
+        frame
+    );
+
+    _dependencyIndex.removeDependency(frame);
+    _spriteFrames.erase(frame);
+
+    return true;
 }
 
 bool SpriteFrameCache::PlistFramesCache::eraseFrames(const std::vector<std::string> &frames)
@@ -757,45 +843,32 @@ bool SpriteFrameCache::PlistFramesCache::eraseFrames(const std::vector<std::stri
     {
         ret |= eraseFrame(frame);
     }
-    _indexPlist2Frames.clear();
-    _indexFrame2plist.clear();
     return ret;
 }
 
 bool SpriteFrameCache::PlistFramesCache::erasePlistIndex(const std::string &plist)
 {
-    auto it = _indexPlist2Frames.find(plist);
-    if (it == _indexPlist2Frames.end()) return false;
+    if (!_dependencyIndex.hasDependency(plist)) return false;
 
-    auto &frames = it->second;
-    for (const auto& f : frames)
-    {
-        // !!do not!! call `_spriteFrames.erase(f);` to erase SpriteFrame
-        // only erase index here
-        _indexFrame2plist.erase(f);                             //erase plist frame frameName->plist
-    }
-    _indexPlist2Frames.erase(plist);                            //update index plist->[frameNames]
-    _isPlistFull.erase(plist);                                  //erase full status
+    _dependencyIndex.removeDependencyIndexOnly(plist);
+
     return true;
 }
 
 void SpriteFrameCache::PlistFramesCache::clear()
 {
-    _indexPlist2Frames.clear();
-    _indexFrame2plist.clear();
     _spriteFrames.clear();
-    _isPlistFull.clear();
+    _dependencyIndex.clearAll();
 }
 
 bool SpriteFrameCache::PlistFramesCache::hasFrame(const std::string &frame) const
 {
-    return _indexFrame2plist.find(frame) != _indexFrame2plist.end();
+    return !_dependencyIndex.getDependencyForKey(frame).empty();
 }
 
 bool SpriteFrameCache::PlistFramesCache::isPlistUsed(const std::string &plist) const
 {
-    auto frames = _indexPlist2Frames.find(plist);
-    return frames != _indexPlist2Frames.end() && frames->second.size() > 0;
+    return _dependencyIndex.hasDependency(plist);
 } 
 
 SpriteFrame * SpriteFrameCache::PlistFramesCache::at(const std::string &frame)

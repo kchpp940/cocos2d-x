@@ -41,9 +41,7 @@ THE SOFTWARE.
 #include "2d/CCActionManager.h"
 #include "2d/CCScene.h"
 #include "2d/CCComponent.h"
-#include "2d/CCSprite.h"
 #include "renderer/CCMaterial.h"
-#include "renderer/CCTextureTracker.h"
 #include "math/TransformUtils.h"
 
 
@@ -224,8 +222,6 @@ void Node::cleanup()
     // We need to consider more before we want to correct the old and wrong logic code.
     // For now, compatiblity is the most important for our users.
 //    _eventDispatcher->removeEventListenersForTarget(this);
-    
-    TextureTracker::getInstance()->untrackAllByNode(this);
     
     for( const auto &child: _children)
         child->cleanup();
@@ -1303,12 +1299,6 @@ void Node::onEnter()
     
     _running = true;
     
-    auto sprite = dynamic_cast<Sprite*>(this);
-    if (sprite && sprite->getSpriteFrame())
-    {
-        TextureTracker::getInstance()->trackSpriteNode(sprite);
-    }
-    
 #if CC_ENABLE_SCRIPT_BINDING
     if (_scriptType == kScriptTypeLua)
     {
@@ -1391,8 +1381,6 @@ void Node::onExit()
     this->pause();
     
     _running = false;
-    
-    TextureTracker::getInstance()->markNodeExitedScene(this);
     
     for( const auto &child: _children)
         child->onExit();

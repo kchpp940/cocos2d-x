@@ -39,6 +39,7 @@ THE SOFTWARE.
 #include "base/CCValue.h"
 #include "base/CCMap.h"
 #include "renderer/CCTextureTracker.h"
+#include "renderer/CCResourceCache.h"
 
 NS_CC_BEGIN
 
@@ -96,13 +97,11 @@ protected:
     class PlistFramesCache {
     public:
         PlistFramesCache() { }
-        void init() {
-            _spriteFrames.reserve(20); clear();
-        }
+        void init();
         /**  Record SpriteFrame with plist and frame name, add frame name 
         *    and plist to index
         */
-        void insertFrame(const std::string &plist, const std::string &frame, SpriteFrame *frameObj);
+        void insertFrame(const std::string &plist, const std::string &texturePath, const std::string &frame, SpriteFrame *frameObj);
         /** Delete frame from cache, rebuild index
         */
         bool eraseFrame(const std::string &frame);
@@ -122,17 +121,14 @@ protected:
         inline SpriteFrame *at(const std::string &frame);
         inline Map<std::string, SpriteFrame*>& getSpriteFrames();
 
-        void markPlistFull(const std::string &plist, bool full) { _isPlistFull[plist] = full; }
-        bool isPlistFull(const std::string &plist) const
-        {
-            auto it = _isPlistFull.find(plist);
-            return it == _isPlistFull.end() ? false : it->second;
-        }
+        void markPlistFull(const std::string &plist, bool full);
+        bool isPlistFull(const std::string &plist) const;
+
     private:
         Map<std::string, SpriteFrame*> _spriteFrames;
-        std::unordered_map<std::string, std::set<std::string>> _indexPlist2Frames;
-        std::unordered_map<std::string, std::string> _indexFrame2plist;
-        std::unordered_map<std::string, bool> _isPlistFull;
+
+        typedef DependencyIndex<std::string, std::string> PlistDependencyIndex;
+        PlistDependencyIndex _dependencyIndex;
     };
 
 public:
@@ -272,6 +268,14 @@ public:
      * @return The sprite frame.
      */
     SpriteFrame* getSpriteFrameByName(const std::string& name);
+
+    /** Returns the name of a SpriteFrame that was previously added.
+     * If the sprite frame is not found it will return an empty string.
+     *
+     * @param spriteFrame The sprite frame to find the name for.
+     * @return The name of the sprite frame, or empty string if not found.
+     */
+    std::string getSpriteFrameName(SpriteFrame* spriteFrame) const;
 
     bool reloadTexture(const std::string& plist);
 
