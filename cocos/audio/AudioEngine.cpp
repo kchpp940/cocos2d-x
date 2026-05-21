@@ -30,7 +30,6 @@
 #include <queue>
 #include "platform/CCFileUtils.h"
 #include "base/ccUtils.h"
-#include "base/CCPreloadTask.h"
 
 #if CC_TARGET_PLATFORM == CC_PLATFORM_ANDROID
 #include "audio/android/AudioEngine-inl.h"
@@ -545,49 +544,6 @@ void AudioEngine::preload(const std::string& filePath, std::function<void(bool i
         }
 
         _audioEngineImpl->preload(filePath, callback);
-    }
-}
-
-void AudioEngine::preload(const std::string& filePath, std::function<void(bool isSuccess)> callback, const std::shared_ptr<PreloadToken>& token)
-{
-    if (token && token->isCancelled())
-    {
-        return;
-    }
-
-    if (!isEnabled())
-    {
-        if (callback)
-        {
-            callback(false);
-        }
-        return;
-    }
-
-    lazyInit();
-
-    if (_audioEngineImpl)
-    {
-        if (!FileUtils::getInstance()->isFileExist(filePath)){
-            if (callback)
-            {
-                callback(false);
-            }
-            return;
-        }
-
-        auto wrappedCallback = [callback, token](bool isSuccess) {
-            if (token && token->isCancelled())
-            {
-                return;
-            }
-            if (callback)
-            {
-                callback(isSuccess);
-            }
-        };
-
-        _audioEngineImpl->preload(filePath, wrappedCallback);
     }
 }
 

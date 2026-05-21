@@ -660,66 +660,6 @@ void Director::purgeCachedData()
     FileUtils::getInstance()->purgeCachedEntries();
 }
 
-void Director::preloadScene(Scene* scene)
-{
-    preloadSceneWithCompletion(scene, nullptr);
-}
-
-void Director::preloadSceneWithCompletion(Scene* scene, const std::function<void(bool)>& callback)
-{
-    if (!scene)
-    {
-        if (callback)
-        {
-            callback(false);
-        }
-        return;
-    }
-
-    scene->startPreload();
-
-    if (callback)
-    {
-        auto* taskGroup = scene->getPreloadTaskGroup();
-        if (taskGroup)
-        {
-            taskGroup->setCompletionCallback([callback](bool allCompleted, int completed, int total) {
-                callback(allCompleted);
-            });
-        }
-        else
-        {
-            callback(false);
-        }
-    }
-}
-
-void Director::cancelScenePreload(Scene* scene)
-{
-    if (scene)
-    {
-        scene->cancelPreload();
-    }
-}
-
-bool Director::isScenePreloading(Scene* scene) const
-{
-    if (scene)
-    {
-        return scene->isPreloading();
-    }
-    return false;
-}
-
-float Director::getScenePreloadProgress(Scene* scene) const
-{
-    if (scene)
-    {
-        return scene->getPreloadProgress();
-    }
-    return 0.0f;
-}
-
 float Director::getZEye() const
 {
     return (_winSizeInPoints.height / 1.154700538379252f);//(2 * tanf(M_PI/6))

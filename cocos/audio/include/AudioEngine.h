@@ -43,9 +43,6 @@
  */
 
 NS_CC_BEGIN
-
-class PreloadToken;
-
 /**
  * @class AudioProfile
  *
@@ -292,14 +289,6 @@ public:
      * @param callback A callback which will be called after loading is finished.
      */
     static void preload(const std::string& filePath, std::function<void(bool isSuccess)> callback);
-
-    /**
-     * Preload audio file with cancellation token.
-     * @param filePath The file path of an audio.
-     * @param callback A callback which will be called after loading is finished.
-     * @param token A cancellation token to support cancellation.
-     */
-    static void preload(const std::string& filePath, std::function<void(bool isSuccess)> callback, const std::shared_ptr<PreloadToken>& token);
 
     /**
      * Gets playing audio count.

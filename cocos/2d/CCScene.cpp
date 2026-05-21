@@ -33,7 +33,6 @@ THE SOFTWARE.
 #include "base/CCEventListenerCustom.h"
 #include "base/ccUTF8.h"
 #include "renderer/CCRenderer.h"
-#include "base/CCPreloadTask.h"
 
 #if CC_USE_PHYSICS
 #include "physics/CCPhysicsWorld.h"
@@ -53,8 +52,6 @@ NS_CC_BEGIN
 Scene::Scene()
 : _defaultCamera(Camera::create())
 , _event(Director::getInstance()->getEventDispatcher()->addCustomEventListener(Director::EVENT_PROJECTION_CHANGED, std::bind(&Scene::onProjectionChanged, this, std::placeholders::_1)))
-, _preloadConfig(nullptr)
-, _preloadTaskGroup(nullptr)
 {
     _ignoreAnchorPointForPosition = true;
     setAnchorPoint(Vec2(0.5f, 0.5f));
@@ -79,14 +76,6 @@ Scene::~Scene()
 #endif
     Director::getInstance()->getEventDispatcher()->removeEventListener(_event);
     CC_SAFE_RELEASE(_event);
-
-    CC_SAFE_DELETE(_preloadConfig);
-    if (_preloadTaskGroup)
-    {
-        _preloadTaskGroup->cancel();
-        _preloadTaskGroup->cleanup();
-        CC_SAFE_RELEASE(_preloadTaskGroup);
-    }
     
 #if CC_USE_PHYSICS
     delete _physicsWorld;
@@ -360,108 +349,5 @@ void Scene::stepPhysicsAndNavigation(float deltaTime)
 #endif
 }
 #endif
-
-void Scene::setPreloadConfig(const ScenePreloadConfig& config)
-{
-    CC_SAFE_DELETE(_preloadConfig);
-    _preloadConfig = new (std::nothrow) ScenePreloadConfig(config);
-}
-
-const ScenePreloadConfig& Scene::getPreloadConfig() const
-{
-    static ScenePreloadConfig emptyConfig;
-    return _preloadConfig ? *_preloadConfig : emptyConfig;
-}
-
-void Scene::startPreload()
-{
-    if (_preloadTaskGroup && _preloadTaskGroup->isRunning())
-    {
-        return;
-    }
-
-    if (!_preloadConfig)
-    {
-        CCLOG("Scene::startPreload - No preload config set");
-        return;
-    }
-
-    if (_preloadTaskGroup)
-    {
-        _preloadTaskGroup->cancel();
-        _preloadTaskGroup->cleanup();
-        CC_SAFE_RELEASE(_preloadTaskGroup);
-    }
-
-    _preloadTaskGroup = PreloadTaskGroup::create(_tag > 0 ? StringUtils::format("Scene_%d", _tag) : "Scene");
-    CC_SAFE_RETAIN(_preloadTaskGroup);
-
-    for (const auto& texturePath : _preloadConfig->texturePaths)
-    {
-        _preloadTaskGroup->addTextureTask(texturePath);
-    }
-
-    for (const auto& plistPath : _preloadConfig->spriteFramePlistPaths)
-    {
-        _preloadTaskGroup->addSpriteFrameTask(plistPath);
-    }
-
-    for (const auto& pair : _preloadConfig->spriteFramePlistWithTexturePaths)
-    {
-        _preloadTaskGroup->addSpriteFrameTask(pair.first, pair.second);
-    }
-
-    for (const auto& plistPath : _preloadConfig->animationPlistPaths)
-    {
-        _preloadTaskGroup->addAnimationTask(plistPath);
-    }
-
-    for (const auto& audioPath : _preloadConfig->audioPaths)
-    {
-        _preloadTaskGroup->addAudioTask(audioPath);
-    }
-
-    _preloadTaskGroup->start();
-}
-
-void Scene::cancelPreload()
-{
-    if (_preloadTaskGroup)
-    {
-        _preloadTaskGroup->cancel();
-    }
-}
-
-bool Scene::isPreloading() const
-{
-    return _preloadTaskGroup && _preloadTaskGroup->isRunning();
-}
-
-float Scene::getPreloadProgress() const
-{
-    if (_preloadTaskGroup)
-    {
-        return _preloadTaskGroup->getProgress();
-    }
-    return 0.0f;
-}
-
-void Scene::onEnter()
-{
-    Node::onEnter();
-}
-
-void Scene::onExit()
-{
-    if (_preloadTaskGroup)
-    {
-        _preloadTaskGroup->cancel();
-        _preloadTaskGroup->releaseGroupResources();
-        _preloadTaskGroup->cleanup();
-        CC_SAFE_RELEASE(_preloadTaskGroup);
-    }
-
-    Node::onExit();
-}
 
 NS_CC_END

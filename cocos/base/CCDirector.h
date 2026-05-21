@@ -362,12 +362,6 @@ public:
      */
     void purgeCachedData();
 
-    void preloadScene(Scene* scene);
-    void preloadSceneWithCompletion(Scene* scene, const std::function<void(bool)>& callback);
-    void cancelScenePreload(Scene* scene);
-    bool isScenePreloading(Scene* scene) const;
-    float getScenePreloadProgress(Scene* scene) const;
-
 	/** Sets the default values based on the Configuration info. */
     void setDefaultValues();
 
