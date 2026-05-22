@@ -57,7 +57,11 @@ _topBoundary(0.0f),
 _bottomBoundary(0.0f),
 _leftBoundary(0.0f),
 _rightBoundary(0.0f),
+_bePressed(false),
 _childFocusCancelOffsetInInch(MOVE_INCH),
+_touchMovePreviousTimestamp(0),
+_touchTotalTimeThreshold(0.5f),
+_scrolling(false),
 _autoScrolling(false),
 _autoScrollAttenuate(true),
 _autoScrollTotalTime(0),
@@ -347,17 +351,17 @@ void ScrollView::updateScrollBar(const Vec2& outOfBoundary)
 Vec2 ScrollView::calculateTouchMoveVelocity() const
 {
     float totalTime = 0;
-    for(auto &timeDelta : _gestureState.getTouchMoveTimeDeltas())
+    for(auto &timeDelta : _touchMoveTimeDeltas)
     {
         totalTime += timeDelta;
     }
-    if(totalTime == 0 || totalTime >= _gestureState.getTouchTotalTimeThreshold())
+    if(totalTime == 0 || totalTime >= _touchTotalTimeThreshold)
     {
         return Vec2::ZERO;
     }
     
     Vec2 totalMovement;
-    for(auto &displacement : _gestureState.getTouchMoveDisplacements())
+    for(auto &displacement : _touchMoveDisplacements)
     {
         totalMovement += displacement;
     }
@@ -493,7 +497,7 @@ void ScrollView::startAutoScroll(const Vec2& deltaMove, float timeInSec, bool at
 
 void ScrollView::stopScroll()
 {
-    if (_gestureState.isScrolling())
+    if (_scrolling)
     {
         if (_verticalScrollBar != nullptr)
         {
@@ -504,8 +508,8 @@ void ScrollView::stopScroll()
             _horizontalScrollBar->onTouchEnded();
         }
 
-        _gestureState.setScrolling(false);
-        _gestureState.setBePressed(false);
+        _scrolling = false;
+        _bePressed = false;
 
         startBounceBackIfNeeded();
 
@@ -904,9 +908,9 @@ void ScrollView::jumpToPercentBothDirection(const Vec2& percent)
 
 bool ScrollView::calculateCurrAndPrevTouchPoints(Touch* touch, Vec3* currPt, Vec3* prevPt)
 {
-    if (nullptr == _gestureState.getHittedCamera() ||
-        false == hitTest(touch->getLocation(), _gestureState.getHittedCamera(), currPt) ||
-        false == hitTest(touch->getPreviousLocation(), _gestureState.getHittedCamera(), prevPt))
+    if (nullptr == _hittedByCamera ||
+        false == hitTest(touch->getLocation(), _hittedByCamera, currPt) ||
+        false == hitTest(touch->getPreviousLocation(), _hittedByCamera, prevPt))
     {
         return false;
     }
@@ -915,29 +919,29 @@ bool ScrollView::calculateCurrAndPrevTouchPoints(Touch* touch, Vec3* currPt, Vec
 
 void ScrollView::gatherTouchMove(const Vec2& delta)
 {
-    while(_gestureState.getTouchMoveCount() >= NUMBER_OF_GATHERED_TOUCHES_FOR_MOVE_SPEED)
+    while(_touchMoveDisplacements.size() >= NUMBER_OF_GATHERED_TOUCHES_FOR_MOVE_SPEED)
     {
-        _gestureState.pruneTouchMove(NUMBER_OF_GATHERED_TOUCHES_FOR_MOVE_SPEED - 1);
+        _touchMoveDisplacements.pop_front();
+        _touchMoveTimeDeltas.pop_front();
     }
+    _touchMoveDisplacements.push_back(delta);
     
     long long timestamp = utils::getTimeInMilliseconds();
-    long long previousTimestamp = _gestureState.getTouchMovePreviousTimestamp();
-    if (previousTimestamp == 0)
-    {
-        previousTimestamp = timestamp;
-    }
-    _gestureState.recordTouchMove(delta, (timestamp - previousTimestamp) / 1000.0f);
-    _gestureState.setTouchMovePreviousTimestamp(timestamp);
+    _touchMoveTimeDeltas.push_back((timestamp - _touchMovePreviousTimestamp) / 1000.0f);
+    _touchMovePreviousTimestamp = timestamp;
 }
 
 void ScrollView::handlePressLogic(Touch* /*touch*/)
 {
-    _gestureState.setBePressed(true);
+    _bePressed = true;
     _autoScrolling = false;
     
     // Clear gathered touch move information
-    _gestureState.clearVelocity();
-    _gestureState.setTouchMovePreviousTimestamp(utils::getTimeInMilliseconds());
+    {
+        _touchMovePreviousTimestamp = utils::getTimeInMilliseconds();
+        _touchMoveDisplacements.clear();
+        _touchMoveTimeDeltas.clear();
+    }
     
     if(_verticalScrollBar != nullptr)
     {
@@ -951,7 +955,7 @@ void ScrollView::handlePressLogic(Touch* /*touch*/)
 
 void ScrollView::handleMoveLogic(Touch *touch)
 {
-    if (!_gestureState.isBePressed())
+    if (!_bePressed)
         return;
 
     Vec3 currPt, prevPt;
@@ -969,7 +973,7 @@ void ScrollView::handleMoveLogic(Touch *touch)
 
 void ScrollView::handleReleaseLogic(Touch *touch)
 {
-    if (!_gestureState.isBePressed())
+    if (!_bePressed)
         return;
 
     // Gather the last touch information when released
@@ -983,7 +987,7 @@ void ScrollView::handleReleaseLogic(Touch *touch)
         }
     }
 
-    _gestureState.setBePressed(false);
+    _bePressed = false;
     
     bool bounceBackStarted = startBounceBackIfNeeded();
     if(!bounceBackStarted && _inertiaScrollEnabled)
@@ -1004,7 +1008,7 @@ void ScrollView::handleReleaseLogic(Touch *touch)
         _horizontalScrollBar->onTouchEnded();
     }
     
-    if ( _gestureState.isScrolling() ) {
+    if ( _scrolling ) {
         processScrollingEndedEvent();
     }
 }
@@ -1012,9 +1016,9 @@ void ScrollView::handleReleaseLogic(Touch *touch)
 bool ScrollView::onTouchBegan(Touch *touch, Event *unusedEvent)
 {
     bool pass = Layout::onTouchBegan(touch, unusedEvent);
-    if (!_gestureState.isIntercepting())
+    if (!_isInterceptTouch)
     {
-        if (_gestureState.isHitted())
+        if (_hitted)
         {
             handlePressLogic(touch);
         }
@@ -1025,7 +1029,7 @@ bool ScrollView::onTouchBegan(Touch *touch, Event *unusedEvent)
 void ScrollView::onTouchMoved(Touch *touch, Event *unusedEvent)
 {
     Layout::onTouchMoved(touch, unusedEvent);
-    if (!_gestureState.isIntercepting())
+    if (!_isInterceptTouch)
     {
         handleMoveLogic(touch);
     }
@@ -1034,21 +1038,21 @@ void ScrollView::onTouchMoved(Touch *touch, Event *unusedEvent)
 void ScrollView::onTouchEnded(Touch *touch, Event *unusedEvent)
 {
     Layout::onTouchEnded(touch, unusedEvent);
-    if (!_gestureState.isIntercepting())
+    if (!_isInterceptTouch)
     {
         handleReleaseLogic(touch);
     }
-    _gestureState.setIntercepting(false);
+    _isInterceptTouch = false;
 }
 
 void ScrollView::onTouchCancelled(Touch *touch, Event *unusedEvent)
 {
     Layout::onTouchCancelled(touch, unusedEvent);
-    if (!_gestureState.isIntercepting())
+    if (!_isInterceptTouch)
     {
         handleReleaseLogic(touch);
     }
-    _gestureState.setIntercepting(false);
+    _isInterceptTouch = false;
 }
 
 void ScrollView::update(float dt)
@@ -1073,40 +1077,32 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
     {
         case TouchEventType::BEGAN:
         {
-            // Remember that we are in intercept mode so our own onTouch*
-            // branches do not re-execute press logic while the original
-            // sender is still driving the gesture.
-            _gestureState.setIntercepting(true);
+            _isInterceptTouch = true;
+            _touchBeganPosition = touch->getLocation();
             handlePressLogic(touch);
         }
         break;
         case TouchEventType::MOVED:
         {
+            _touchMovePosition = touch->getLocation();
             // calculates move offset in points
             float offsetInInch = 0;
-            const auto& senderGesture = sender->getGestureState();
             switch (_direction)
             {
                 case Direction::HORIZONTAL:
-                    offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(senderGesture.getBeganPosition().x - touchPoint.x), 0.0f));
+                    offsetInInch = convertDistanceFromPointToInch(Vec2(std::abs(sender->getTouchBeganPosition().x - touchPoint.x), 0.0f));
                     break;
                 case Direction::VERTICAL:
-                    offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(senderGesture.getBeganPosition().y - touchPoint.y)));
+                    offsetInInch = convertDistanceFromPointToInch(Vec2(0.0f, std::abs(sender->getTouchBeganPosition().y - touchPoint.y)));
                     break;
                 case Direction::BOTH:
-                    offsetInInch = convertDistanceFromPointToInch(senderGesture.getBeganPosition() - touchPoint);
+                    offsetInInch = convertDistanceFromPointToInch(sender->getTouchBeganPosition() - touchPoint);
                     break;
                 default:
                     break;
             }
             if (offsetInInch > _childFocusCancelOffsetInInch)
             {
-                // Take over the gesture: disarm the click on the original
-                // sender so on release it fires cancelUpEvent instead of
-                // releaseUpEvent.  Any sibling selection logic in ListView
-                // also consults the sender's GestureState and therefore
-                // skips firing select events.
-                sender->getGestureState().transferOwner(this);
                 sender->setHighlighted(false);
                 handleMoveLogic(touch);
             }
@@ -1114,18 +1110,13 @@ void ScrollView::interceptTouchEvent(Widget::TouchEventType event, Widget *sende
         break;
 
         case TouchEventType::CANCELED:
-        {
-            handleReleaseLogic(touch);
-            _gestureState.setIntercepting(false);
-        }
-        break;
-
         case TouchEventType::ENDED:
         {
+            _touchEndPosition = touch->getLocation();
             handleReleaseLogic(touch);
             if (sender->isSwallowTouches())
             {
-                _gestureState.setIntercepting(false);
+                _isInterceptTouch = false;
             }
         }
         break;
@@ -1162,15 +1153,15 @@ void ScrollView::processScrollEvent(MoveDirection dir, bool bounce)
 
 void ScrollView::processScrollingEvent()
 {
-    if ( !_gestureState.isScrolling() ) {
-        _gestureState.setScrolling(true);
+    if ( !_scrolling ) {
+        _scrolling = true;
         dispatchEvent(EventType::SCROLLING_BEGAN);
     }
     dispatchEvent(EventType::SCROLLING);
 }
     
 void ScrollView::processScrollingEndedEvent() {
-    _gestureState.setScrolling(false);
+    _scrolling = false;
     dispatchEvent(EventType::SCROLLING_ENDED);
 }
 
@@ -1428,12 +1419,12 @@ float ScrollView::getScrollBarAutoHideTime() const
     
 void ScrollView::setTouchTotalTimeThreshold(float touchTotalTimeThreshold)
 {
-    _gestureState.setTouchTotalTimeThreshold(touchTotalTimeThreshold);
+    _touchTotalTimeThreshold = touchTotalTimeThreshold;
 }
 
 float ScrollView::getTouchTotalTimeThreshold() const
 {
-    return _gestureState.getTouchTotalTimeThreshold();
+    return _touchTotalTimeThreshold;
 }
 
 Layout* ScrollView::getInnerContainer()const
@@ -1488,12 +1479,12 @@ void ScrollView::copySpecialProperties(Widget *widget)
         _bottomBoundary = scrollView->_bottomBoundary;
         _leftBoundary = scrollView->_leftBoundary;
         _rightBoundary = scrollView->_rightBoundary;
-        _gestureState.setBePressed(scrollView->_gestureState.isBePressed());
+        _bePressed = scrollView->_bePressed;
         _childFocusCancelOffsetInInch = scrollView->_childFocusCancelOffsetInInch;
-        _gestureState.getTouchMoveDisplacements() = scrollView->_gestureState.getTouchMoveDisplacements();
-        _gestureState.getTouchMoveTimeDeltas() = scrollView->_gestureState.getTouchMoveTimeDeltas();
-        _gestureState.setTouchMovePreviousTimestamp(scrollView->_gestureState.getTouchMovePreviousTimestamp());
-        _gestureState.setScrolling(scrollView->_gestureState.isScrolling());
+        _touchMoveDisplacements = scrollView->_touchMoveDisplacements;
+        _touchMoveTimeDeltas = scrollView->_touchMoveTimeDeltas;
+        _touchMovePreviousTimestamp = scrollView->_touchMovePreviousTimestamp;
+        _scrolling = scrollView->_scrolling;
         _autoScrolling = scrollView->_autoScrolling;
         _autoScrollAttenuate = scrollView->_autoScrollAttenuate;
         _autoScrollStartPosition = scrollView->_autoScrollStartPosition;

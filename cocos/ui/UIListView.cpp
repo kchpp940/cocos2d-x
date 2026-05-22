@@ -621,59 +621,21 @@ void ListView::interceptTouchEvent(TouchEventType event, Widget *sender, Touch* 
     {
         return;
     }
-    if (event == TouchEventType::MOVED)
+    if (event != TouchEventType::MOVED)
     {
-        return;
-    }
-
-    // Resolve the list item that is the immediate child of the inner container.
-    Widget* item = sender;
-    while (item && item->getParent() != _innerContainer)
-    {
-        item = dynamic_cast<Widget*>(item->getParent());
-    }
-    if (!item)
-    {
-        return;
-    }
-
-    const ssize_t itemIndex = getIndex(item);
-    auto& senderGesture = sender->getGestureState();
-
-    switch (event)
-    {
-        case TouchEventType::BEGAN:
+        Widget* parent = sender;
+        while (parent)
         {
-            // Remember which item is under the finger while the press is still
-            // active.  If the gesture ends up being stolen by the ScrollView,
-            // transferOwner() will clear the armed click and the release
-            // below will not fire the selection callback.
-            _gestureState.setSelectedItemIndex(itemIndex);
-            _curSelectedIndex = itemIndex;
+            if (parent && (parent->getParent() == _innerContainer))
+            {
+                _curSelectedIndex = getIndex(parent);
+                break;
+            }
+            parent = dynamic_cast<Widget*>(parent->getParent());
+        }
+        if (sender->isHighlighted()) {
             selectedItemEvent(event);
         }
-        break;
-
-        case TouchEventType::ENDED:
-        case TouchEventType::CANCELED:
-        {
-            // Only fire the selection-end callback when the sender's click
-            // was not disarmed by a parent ScrollView taking over the
-            // gesture.  If transferOwner() was called, isClickArmed() is
-            // false and we skip the event.  _curSelectedIndex is preserved
-            // as the persistent last-touched index (matching the original
-            // behaviour).
-            if (senderGesture.isClickArmed() && sender->isHighlighted())
-            {
-                _curSelectedIndex = itemIndex;
-                selectedItemEvent(event);
-            }
-            _gestureState.setSelectedItemIndex(-1);
-        }
-        break;
-
-        default:
-            break;
     }
 }
     

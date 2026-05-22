@@ -65,6 +65,18 @@
                "replace_string": "android:screenOrientation=\"portrait\""
             }
          ]
+      },
+      "post_processing": {
+         "description": "After template copy and rename, run the module generator to create platform-specific configuration files.",
+         "command": "python tools/gen_project_modules.py --project <project_root>",
+         "outputs": [
+            "Classes/ModulesConfig.h",
+            "CMakeLists.txt",
+            "proj.android/app/AndroidManifest.xml",
+            "proj.android/app/build.gradle",
+            "proj.android/app/jni/hellocpp/main.cpp",
+            "proj.android/app/src/org/cocos2dx/cpp/AppActivity.java"
+         ]
       }
 }
 

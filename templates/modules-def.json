@@ -1,0 +1,72 @@
+{
+  "_schema_version": 1,
+  "_doc": "Cocos2d-x 统一模块定义。所有项目（模板、测试、示例）必须通过 modules.json 引用此文件，以共享同一套模块元数据。\n字段说明：\n  - define: C/C++ 宏名，用于条件编译。\n  - description: 模块功能描述，将作为注释写入生成的头文件。\n  - depends: 依赖的模块名。启用本模块时，依赖模块也会被自动启用。\n  - cmake_subdirs: 需要通过 add_subdirectory 构建的子目录（通常由引擎根 CMakeLists.txt 处理，项目模板很少需要）。\n  - include_dirs: 启用本模块时需要添加的头文件搜索路径（相对于 COCOS2DX_ROOT_PATH）。\n  - android: Android 平台特定配置。\n      - permissions: AndroidManifest.xml 需要添加的权限。\n      - features: AndroidManifest.xml 需要添加的硬件特性。\n      - jni_libs: Android 链接时需要的库。\n      - jni_includes: JNI 入口 (main.cpp) 需要包含的头文件。\n      - jni_init_comment: JNI 入口中初始化代码的注释提示。\n      - java_init_comment: Java 层 (AppActivity.java) 中初始化代码的注释提示。\n",
+  "modules": {
+    "3d": {
+      "define": "CC_USE_3D",
+      "description": "3D 模块 (Sprite3D / Skeleton3D / Terrain / Skybox 等)"
+    },
+    "audio": {
+      "define": "CC_USE_AUDIO",
+      "description": "音频引擎 (AudioEngine)。关闭后不编译 audio/ 目录，也不链接 OpenSL / OpenAL 等原生音频库",
+      "include_dirs": ["cocos/audio/include/"],
+      "android": {
+        "permissions": ["android.permission.RECORD_AUDIO"],
+        "jni_libs": ["OpenSLES"],
+        "jni_includes": ["audio/include/AudioEngine.h"],
+        "jni_init_comment": "AudioEngine::lazyInit() 在首次使用时触发"
+      }
+    },
+    "extensions": {
+      "define": "CC_USE_EXTENSIONS",
+      "description": "扩展库 (Particle3D / AssetManager 等)",
+      "depends": ["ui", "network"]
+    },
+    "navmesh": {
+      "define": "CC_USE_NAVMESH",
+      "description": "导航网格 (Recast)。依赖 3D 模块",
+      "depends": ["3d"]
+    },
+    "network": {
+      "define": "CC_USE_NETWORK",
+      "description": "网络模块 (HttpClient / WebSocket / Downloader)",
+      "android": {
+        "permissions": ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.WRITE_EXTERNAL_STORAGE"],
+        "features": [{ "name": "android.hardware.wifi", "required": false }],
+        "jni_libs": ["z"],
+        "jni_init_comment": "可在此预热 HttpClient / Downloader 工作线程",
+        "java_init_comment": "Network 已启用；可在此预置 Downloader 路径等"
+      }
+    },
+    "physics": {
+      "define": "CC_USE_PHYSICS",
+      "description": "2D 物理引擎 (Chipmunk / Box2D)",
+      "android": {
+        "jni_libs": ["chipmunk"]
+      }
+    },
+    "physics3d": {
+      "define": "CC_USE_PHYSICS3D",
+      "description": "3D 物理引擎 (Bullet)。依赖 3D 模块",
+      "depends": ["3d"]
+    },
+    "spine": {
+      "define": "CC_USE_SPINE",
+      "description": "Spine 骨骼动画编辑器支持"
+    },
+    "ui": {
+      "define": "CC_USE_UI",
+      "description": "UI 控件 (Button / EditBox / ListView / VideoPlayer / WebView 等)"
+    },
+    "video": {
+      "define": "CC_USE_VIDEO",
+      "description": "VideoPlayer 控件。依赖 UI 模块",
+      "depends": ["ui"]
+    },
+    "webview": {
+      "define": "CC_USE_WEBVIEW",
+      "description": "WebView 控件。依赖 UI 模块",
+      "depends": ["ui"]
+    }
+  }
+}

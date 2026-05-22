@@ -24,7 +24,6 @@ THE SOFTWARE.
 ****************************************************************************/
 
 #include "ui/UIWidget.h"
-#include "ui/UIGestureState.h"
 #include "ui/UILayout.h"
 #include "ui/UIHelper.h"
 #include "base/CCEventListenerTouch.h"
@@ -156,6 +155,8 @@ _sizeType(SizeType::ABSOLUTE),
 _positionType(PositionType::ABSOLUTE),
 _actionTag(0),
 _customSize(Size::ZERO),
+_hitted(false),
+_hittedByCamera(nullptr),
 _touchListener(nullptr),
 _flippedX(false),
 _flippedY(false),
@@ -759,29 +760,24 @@ bool Widget::isSwallowTouches()const
 
 bool Widget::onTouchBegan(Touch *touch, Event* /*unusedEvent*/)
 {
-    _gestureState.setHitted(false);
+    _hitted = false;
     if (isVisible() && isEnabled() && isAncestorsEnabled() && isAncestorsVisible(this) )
     {
-        _gestureState.setBeganPosition(touch->getLocation());
+        _touchBeganPosition = touch->getLocation();
         auto camera = Camera::getVisitingCamera();
-        if(hitTest(_gestureState.getBeganPosition(), camera, nullptr))
+        if(hitTest(_touchBeganPosition, camera, nullptr))
         {
-            if (isClippingParentContainsPoint(_gestureState.getBeganPosition())) {
-                _gestureState.setHittedCamera(camera);
-                _gestureState.setHitted(true);
+            if (isClippingParentContainsPoint(_touchBeganPosition)) {
+                _hittedByCamera = camera;
+                _hitted = true;
             }
         }
     }
-    if (!_gestureState.isHitted())
+    if (!_hitted)
     {
         return false;
     }
     setHighlighted(true);
-
-    // Drive the unified gesture state machine.  A successful hit arms the
-    // click; any ancestor that takes over the gesture (ScrollView etc.) will
-    // disarm it via transferOwner().
-    _gestureState.beginTouch();
 
     /*
      * Propagate touch events to its parents
@@ -800,16 +796,17 @@ void Widget::propagateTouchEvent(cocos2d::ui::Widget::TouchEventType event, coco
     Widget* widgetParent = getWidgetParent();
     if (widgetParent)
     {
+        widgetParent->_hittedByCamera = _hittedByCamera;
         widgetParent->interceptTouchEvent(event, sender, touch);
+        widgetParent->_hittedByCamera = nullptr;
     }
 }
 
 void Widget::onTouchMoved(Touch *touch, Event* /*unusedEvent*/)
 {
-    _gestureState.setMovePosition(touch->getLocation());
-    _gestureState.moveTouch();
+    _touchMovePosition = touch->getLocation();
 
-    setHighlighted(hitTest(_gestureState.getMovePosition(), _gestureState.getHittedCamera(), nullptr));
+    setHighlighted(hitTest(_touchMovePosition, _hittedByCamera, nullptr));
 
     /*
      * Propagate touch events to its parents
@@ -824,7 +821,7 @@ void Widget::onTouchMoved(Touch *touch, Event* /*unusedEvent*/)
 
 void Widget::onTouchEnded(Touch *touch, Event* /*unusedEvent*/)
 {
-    _gestureState.setEndPosition(touch->getLocation());
+    _touchEndPosition = touch->getLocation();
 
     /*
      * Propagate touch events to its parents
@@ -834,15 +831,10 @@ void Widget::onTouchEnded(Touch *touch, Event* /*unusedEvent*/)
         this->propagateTouchEvent(TouchEventType::ENDED, this, touch);
     }
 
-    // Drive the unified gesture state machine.  If an ancestor took over the
-    // gesture, isClickArmed() was already cleared by transferOwner() and we
-    // fire cancelUpEvent; otherwise we fire releaseUpEvent.
-    bool fireRelease = _gestureState.isClickArmed() && _highlight;
-    _gestureState.finalizeRelease();
-
+    bool highlight = _highlight;
     setHighlighted(false);
 
-    if (fireRelease)
+    if (highlight)
     {
         releaseUpEvent();
     }
@@ -862,8 +854,6 @@ void Widget::onTouchCancelled(Touch* touch, Event* /*unusedEvent*/)
         this->propagateTouchEvent(TouchEventType::CANCELED, this, touch);
     }
     
-    _gestureState.finalizeCancel();
-
     setHighlighted(false);
     cancelUpEvent();
 }
@@ -973,8 +963,8 @@ bool Widget::isClippingParentContainsPoint(const Vec2 &pt)
     {
         bool bRet = false;
         auto camera = Camera::getVisitingCamera();
-        // Camera isn't null means in touch begin process, otherwise use gesture state's camera instead.
-        if (clippingParent->hitTest(pt, (camera ? camera : _gestureState.getHittedCamera()), nullptr))
+        // Camera isn't null means in touch begin process, otherwise use _hittedByCamera instead.
+        if (clippingParent->hitTest(pt, (camera ? camera : _hittedByCamera), nullptr))
         {
             bRet = true;
         }
@@ -992,7 +982,9 @@ void Widget::interceptTouchEvent(cocos2d::ui::Widget::TouchEventType event, coco
     Widget* widgetParent = getWidgetParent();
     if (widgetParent)
     {
+        widgetParent->_hittedByCamera = _hittedByCamera;
         widgetParent->interceptTouchEvent(event,sender,touch);
+        widgetParent->_hittedByCamera = nullptr;
     }
 
 }
@@ -1113,17 +1105,17 @@ float Widget::getTopBoundary() const
 
 const Vec2& Widget::getTouchBeganPosition()const
 {
-    return _gestureState.getBeganPosition();
+    return _touchBeganPosition;
 }
 
 const Vec2& Widget::getTouchMovePosition()const
 {
-    return _gestureState.getMovePosition();
+    return _touchMovePosition;
 }
 
 const Vec2& Widget::getTouchEndPosition()const
 {
-    return _gestureState.getEndPosition();
+    return _touchEndPosition;
 }
 
 void Widget::setLayoutParameter(LayoutParameter *parameter)

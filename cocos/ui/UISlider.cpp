@@ -503,9 +503,9 @@ bool Slider::hitTest(const cocos2d::Vec2 &pt, const Camera *camera, Vec3* /*p*/)
 bool Slider::onTouchBegan(Touch *touch, Event *unusedEvent)
 {
     bool pass = Widget::onTouchBegan(touch, unusedEvent);
-    if (_gestureState.isHitted())
+    if (_hitted)
     {
-        setPercent(getPercentWithBallPos(_gestureState.getBeganPosition()));
+        setPercent(getPercentWithBallPos(_touchBeganPosition));
         percentChangedEvent(EventType::ON_SLIDEBALL_DOWN);
     }
     return pass;
@@ -513,8 +513,8 @@ bool Slider::onTouchBegan(Touch *touch, Event *unusedEvent)
 
 void Slider::onTouchMoved(Touch *touch, Event* /*unusedEvent*/)
 {
-    _gestureState.setMovePosition(touch->getLocation());
-    setPercent(getPercentWithBallPos(_gestureState.getMovePosition()));
+    _touchMovePosition = touch->getLocation();
+    setPercent(getPercentWithBallPos(_touchMovePosition));
 }
 
 void Slider::onTouchEnded(Touch *touch, Event *unusedEvent)
@@ -532,7 +532,7 @@ void Slider::onTouchCancelled(Touch *touch, Event *unusedEvent)
 float Slider::getPercentWithBallPos(const Vec2 &pt) const
 {
     Vec3 p;
-    Widget::hitTest(pt, _gestureState.getHittedCamera(), &p);
+    Widget::hitTest(pt, _hittedByCamera, &p);
     return ((p.x/_barLength) * static_cast<float>(_maxPercent));
 }
     

@@ -127,6 +127,10 @@ endif()
 
 target_link_libraries(${APP_NAME} cocos2d)
 
+# 模块条件编译/头文件/链接库由 tools/gen_project_modules.py 根据 modules.json 生成。
+# 调整模块开关后重新运行: python tools/gen_project_modules.py --project tests/cpp-empty-test
+include(${CMAKE_CURRENT_SOURCE_DIR}/module_config.cmake)
+
 target_include_directories(${APP_NAME} PRIVATE Classes)
 
 setup_cocos_app_config(${APP_NAME})
@@ -151,3 +155,6 @@ if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
 endif()
+
+# 自动刷新模块配置（如果 modules.json 存在）
+include(${COCOS2DX_ROOT_PATH}/../templates/cpp-template-default/cmake/CocosModuleConfig.cmake OPTIONAL)

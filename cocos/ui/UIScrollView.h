@@ -28,6 +28,7 @@ THE SOFTWARE.
 
 #include "ui/UILayout.h"
 #include "ui/GUIExport.h"
+#include <list>
 
 NS_CC_BEGIN
 /**
@@ -561,7 +562,7 @@ public:
 	/**
 	 * @return Whether the user is currently dragging the ScrollView to scroll it
 	 */
-	bool isScrolling() const { return _gestureState.isScrolling(); }
+	bool isScrolling() const { return _scrolling; }
 	/**
 	 * @return Whether the ScrollView is currently scrolling because of a bounceback or inertia slowdown.
 	 */
@@ -642,12 +643,17 @@ protected:
     float _leftBoundary;
     float _rightBoundary;
 
-    float _childFocusCancelOffsetInInch;
+    bool _bePressed;
 
-    // Touch velocity & press/scroll bookkeeping have moved into _gestureState
-    // (inherited from Widget).  ScrollView reads / writes the fields through
-    // _gestureState so the same state machine is shared by Widget, ScrollView,
-    // ListView and PageView.
+    float _childFocusCancelOffsetInInch;
+    
+    // Touch move speed
+    std::list<Vec2> _touchMoveDisplacements;
+    std::list<float> _touchMoveTimeDeltas;
+    long long _touchMovePreviousTimestamp;
+    float _touchTotalTimeThreshold;
+	
+	bool _scrolling;
     
     bool _autoScrolling;
     bool _autoScrollAttenuate;

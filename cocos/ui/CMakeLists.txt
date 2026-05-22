@@ -81,7 +81,6 @@ set(COCOS_UI_HEADER
     ui/UIButton.h
     ui/UICheckBox.h
 #    ui/UIDeprecated.h
-    ui/UIGestureState.h
     ui/UIHBox.h
     ui/UIHelper.h
     ui/UIImageView.h

@@ -1,0 +1,27 @@
+{
+  "_schema_version": 1,
+  "_doc": "cpp-empty-test 的模块启用配置。模块元数据定义在 ../../templates/modules-def.json。修改本文件后运行:\n    python tools/gen_project_modules.py --project tests/cpp-empty-test",
+  "base": "../../templates/modules-def.json",
+  "project": {
+    "app_name_cmake": "cpp-empty-test",
+    "app_name_android": "cpp_empty_test",
+    "app_name_java_lib": "cpp_empty_test",
+    "package_name": "org.cocos2dx.cpp_empty_test",
+    "app_activity_class": "org.cocos2dx.cpp_empty_test.AppActivity",
+    "renderer_backend": "gles3",
+    "resources_folder": "Resources"
+  },
+  "modules": {
+    "3d":         { "enabled": false },
+    "audio":      { "enabled": true },
+    "extensions": { "enabled": false },
+    "navmesh":    { "enabled": false },
+    "network":    { "enabled": true },
+    "physics":    { "enabled": true },
+    "physics3d":  { "enabled": false },
+    "spine":      { "enabled": false },
+    "ui":         { "enabled": true },
+    "video":      { "enabled": false },
+    "webview":    { "enabled": false }
+  }
+}
