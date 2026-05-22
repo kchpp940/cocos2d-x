@@ -32,8 +32,6 @@ THE SOFTWARE.
 #include "base/CCMap.h"
 #include "base/CCValue.h"
 #include "2d/CCAnimation.h"
-#include "renderer/CCTextureTracker.h"
-#include "renderer/CCResourceCache.h"
 
 #include <string>
 
@@ -100,15 +98,6 @@ public:
      */
     Animation* getAnimation(const std::string& name);
 
-    /** Returns the name of a Animation that was previously added.
-     * If the animation is not found it will return an empty string.
-     *
-     * @param animation The animation to find the name for.
-     * @return The name of the animation, or empty string if not found.
-     * @since v3.17
-     */
-    std::string getAnimationName(Animation* animation) const;
-
     /** Adds an animation from an NSDictionary.
      * Make sure that the frames were previously loaded in the SpriteFrameCache.
      * @param dictionary An NSDictionary.
@@ -127,22 +116,12 @@ public:
      */
     void addAnimationsWithFile(const std::string& plist);
 
-    /** Removes all animations that use the specified sprite frame.
-     * Called when a sprite frame is removed to cascade cleanup.
-     * @param frameKey The key of the sprite frame.
-     */
-    void removeAnimationsUsingSpriteFrame(const std::string& frameKey);
-
 private:
     void parseVersion1(const ValueMap& animations);
     void parseVersion2(const ValueMap& animations);
 
 private:
     Map<std::string, Animation*> _animations;
-
-    typedef ResourceRecord<Animation, Map<std::string, Animation*>> AnimationRecord;
-    AnimationRecord _animationRecord;
-
     static AnimationCache* s_sharedAnimationCache;
 };
 

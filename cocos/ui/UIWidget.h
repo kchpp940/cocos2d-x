@@ -44,6 +44,7 @@ class Camera;
 
 namespace ui {
     class LayoutComponent;
+    class GestureState;
 
 /**
  *@brief Base class for all ui widgets.
@@ -387,6 +388,17 @@ public:
      * @return the touch end point.
      */
     const Vec2& getTouchEndPosition()const;
+
+    /**
+     * Returns the unified gesture state of this widget.
+     * The returned reference is valid for the lifetime of this widget.
+     * ScrollView, ListView and PageView read from the sender's gesture state
+     * when intercepting nested touch events, so they no longer need to keep
+     * their own duplicate copies of began/move/end positions, hit flag or
+     * camera reference.
+     */
+    GestureState& getGestureState() { return _gestureState; }
+    const GestureState& getGestureState() const { return _gestureState; }
 
     /**
      * Changes the size that is widget's size
@@ -814,14 +826,15 @@ protected:
     Vec2 _sizePercent;
     Vec2 _positionPercent;
 
-    bool _hitted;
-    // weak reference of the camera which made the widget passed the hit test when response touch begin event
-    // it's useful in the next touch move/end events
-    const Camera *_hittedByCamera;
+    // Unified gesture state: stores touch began/move/end positions, the hit
+    // flag, the camera that passed the hit test and the intercept switch.
+    // Widget, ScrollView, ListView and PageView all operate on this one
+    // piece of state instead of each carrying their own duplicate copies,
+    // which removes the need to temporarily overwrite the parent's fields
+    // while propagating touch events up the tree.
+    GestureState _gestureState;
+
     EventListenerTouchOneByOne* _touchListener;
-    Vec2 _touchBeganPosition;
-    Vec2 _touchMovePosition;
-    Vec2 _touchEndPosition;
 
     bool _flippedX;
     bool _flippedY;

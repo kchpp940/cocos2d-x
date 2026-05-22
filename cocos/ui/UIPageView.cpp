@@ -38,9 +38,7 @@ _indicatorPositionAsAnchorPoint(Vec2(0.5f, 0.1f)),
 _currentPageIndex(-1),
 _childFocusCancelOffset(5.0f),
 _eventCallback(nullptr),
-_autoScrollStopEpsilon(0.001f),
-_previousPageIndex(-1),
-_isTouchBegin(false)
+_autoScrollStopEpsilon(0.001f)
 {
 }
 
@@ -216,11 +214,54 @@ void PageView::refreshIndicatorPosition()
 void PageView::handlePressLogic(Touch *touch)
 {
     ListView::handlePressLogic(touch);
-    if (!_isTouchBegin) {
+    if (!_gestureState.isTouchBegin()) {
         _currentPageIndex = getIndex(getCenterItemInCurrentView());
-        _previousPageIndex = _currentPageIndex;
-        _isTouchBegin = true;
+        _gestureState.setPreviousPageIndex(_currentPageIndex);
+        _gestureState.setTouchBegin(true);
     }
+}
+
+void PageView::interceptTouchEvent(TouchEventType event, Widget *sender, Touch* touch)
+{
+    // PageView checks its own pixel-based threshold first, before the parent
+    // chain runs.  This ensures that when a page-turn drag is detected, the
+    // PageView becomes the gesture owner rather than the inner ScrollView, so
+    // the sender's click is disarmed and page-specific cleanup runs.
+    if (event == TouchEventType::MOVED && _touchEnabled)
+    {
+        auto& senderGesture = sender->getGestureState();
+        if (senderGesture.isClickArmed() && senderGesture.getOwner() == nullptr)
+        {
+            const Vec2 touchPoint = touch->getLocation();
+            const Vec2& began = senderGesture.getBeganPosition();
+            float offset = 0.0f;
+            switch (_direction)
+            {
+                case Direction::HORIZONTAL:
+                    offset = std::abs(began.x - touchPoint.x);
+                    break;
+                case Direction::VERTICAL:
+                    offset = std::abs(began.y - touchPoint.y);
+                    break;
+                case Direction::BOTH:
+                    offset = began.distance(touchPoint);
+                    break;
+                default:
+                    break;
+            }
+            if (offset > _childFocusCancelOffset)
+            {
+                senderGesture.transferOwner(this);
+                sender->setHighlighted(false);
+            }
+        }
+    }
+
+    // Let the parent chain (ListView → ScrollView) run.  If PageView already
+    // transferred, ScrollView's own offset check will see isClickArmed()=false
+    // and skip re-transferring, but it will still execute its generic
+    // press/move/release bookkeeping.
+    ListView::interceptTouchEvent(event, sender, touch);
 }
 
 void PageView::handleReleaseLogic(Touch *touch)
@@ -286,7 +327,7 @@ void PageView::pageTurningEvent()
     {
         _ccEventCallback(this, static_cast<int>(EventType::TURNING));
     }
-    _isTouchBegin = false;
+    _gestureState.setTouchBegin(false);
     this->release();
 }
 
@@ -294,7 +335,7 @@ void PageView::addEventListener(const ccPageViewCallback& callback)
 {
     _eventCallback = callback;
     ccScrollViewCallback scrollViewCallback = [=](Ref* /*ref*/, ScrollView::EventType type) -> void{
-        if (type == ScrollView::EventType::AUTOSCROLL_ENDED && _previousPageIndex != _currentPageIndex) {
+        if (type == ScrollView::EventType::AUTOSCROLL_ENDED && _gestureState.getPreviousPageIndex() != _currentPageIndex) {
             pageTurningEvent();
         }
     };
@@ -320,11 +361,11 @@ void PageView::copySpecialProperties(Widget *widget)
         _eventCallback = pageView->_eventCallback;
         _ccEventCallback = pageView->_ccEventCallback;
         _currentPageIndex = pageView->_currentPageIndex;
-        _previousPageIndex = pageView->_previousPageIndex;
+        _gestureState.setPreviousPageIndex(pageView->_gestureState.getPreviousPageIndex());
         _childFocusCancelOffset = pageView->_childFocusCancelOffset;
         _autoScrollStopEpsilon = pageView->_autoScrollStopEpsilon;
         _indicatorPositionAsAnchorPoint = pageView->_indicatorPositionAsAnchorPoint;
-        _isTouchBegin = pageView->_isTouchBegin;
+        _gestureState.setTouchBegin(pageView->_gestureState.isTouchBegin());
     }
 }
 

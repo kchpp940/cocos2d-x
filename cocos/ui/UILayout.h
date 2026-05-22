@@ -640,7 +640,6 @@ protected:
     CallbackCommand _afterVisitCmdScissor;
     
     bool _doLayoutDirty;
-    bool _isInterceptTouch;
     
     //whether enable loop focus or not
     bool _loopFocus;

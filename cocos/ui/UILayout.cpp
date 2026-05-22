@@ -74,7 +74,6 @@ _clippingParent(nullptr),
 _clippingRectDirty(true),
 _stencilStateManager(new StencilStateManager()),
 _doLayoutDirty(true),
-_isInterceptTouch(false),
 _loopFocus(false),
 _passFocusToChild(true),
 _isFocusPassing(false)
@@ -1005,7 +1004,6 @@ void Layout::copySpecialProperties(Widget *widget)
         setClippingType(layout->_clippingType);
         _loopFocus = layout->_loopFocus;
         _passFocusToChild = layout->_passFocusToChild;
-        _isInterceptTouch = layout->_isInterceptTouch;
     }
 }
     

@@ -40,8 +40,6 @@ THE SOFTWARE.
 #include "base/CCRef.h"
 #include "renderer/CCTexture2D.h"
 #include "platform/CCImage.h"
-#include "renderer/CCTextureTracker.h"
-#include "renderer/CCResourceCache.h"
 
 #if CC_ENABLE_CACHE_TEXTURE_DATA
     #include <list>
@@ -206,11 +204,13 @@ private:
     void parseNinePatchImage(Image* image, Texture2D* texture, const std::string& path);
 public:
 protected:
+    struct AsyncStruct;
+    
     std::thread* _loadingThread;
 
-    std::deque<void*> _asyncStructQueue;
-    std::deque<void*> _requestQueue;
-    std::deque<void*> _responseQueue;
+    std::deque<AsyncStruct*> _asyncStructQueue;
+    std::deque<AsyncStruct*> _requestQueue;
+    std::deque<AsyncStruct*> _responseQueue;
 
     std::mutex _requestMutex;
     std::mutex _responseMutex;
@@ -222,9 +222,6 @@ protected:
     int _asyncRefCount;
 
     std::unordered_map<std::string, Texture2D*> _textures;
-
-    typedef ResourceRecord<Texture2D, std::unordered_map<std::string, Texture2D*>> TextureRecord;
-    TextureRecord _textureRecord;
 
     static std::string s_etc1AlphaFileSuffix;
 };

@@ -519,7 +519,7 @@ int TextField::getStringLength() const {
 bool TextField::onTouchBegan(Touch *touch, Event *unusedEvent)
 {
     bool pass = Widget::onTouchBegan(touch, unusedEvent);
-    if (_hitted)
+    if (_gestureState.isHitted())
     {
         if (isFocusEnabled())
         {

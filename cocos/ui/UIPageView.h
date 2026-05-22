@@ -340,6 +340,7 @@ protected:
     virtual void onSizeChanged() override;
     virtual void handleReleaseLogic(Touch *touch) override;
     virtual void handlePressLogic(Touch *touch) override;
+    virtual void interceptTouchEvent(TouchEventType event, Widget* sender, Touch* touch) override;
 
     virtual Widget* createCloneInstance() override;
     virtual void copySpecialProperties(Widget* model) override;
@@ -356,8 +357,6 @@ protected:
 
     ccPageViewCallback _eventCallback;
     float _autoScrollStopEpsilon;
-    ssize_t _previousPageIndex;
-    bool _isTouchBegin;
 };
 
 }
