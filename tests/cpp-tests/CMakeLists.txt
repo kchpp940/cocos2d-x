@@ -430,3 +430,9 @@ if(${CMAKE_VERSION} VERSION_GREATER "3.16.0")
     target_precompile_headers(${APP_NAME} PRIVATE 
        "$<$<COMPILE_LANGUAGE:CXX>:precheader.h>")
 endif()
+
+# Apply module compile definitions derived from COCOS_MODULE_* switches
+include(module_config.cmake)
+
+# Run pre-build validation for this app target
+cocos_precheck_run()

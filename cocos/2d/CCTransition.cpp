@@ -38,7 +38,6 @@ THE SOFTWARE.
 #include "2d/CCNodeGrid.h"
 #include "base/CCDirector.h"
 #include "base/CCEventDispatcher.h"
-#include "base/CCNodeLifecycle.h"
 
 NS_CC_BEGIN
 
@@ -95,7 +94,7 @@ bool TransitionScene::initWithDuration(float t, Scene *scene)
             _outScene = Scene::create();
             // just change its state is running that can run actions later
             // issue: https://github.com/cocos2d/cocos2d-x/issues/17442
-            NodeLifecycle::enterTree(_outScene);
+            _outScene->onEnter();
         }
         _outScene->retain();
 
@@ -196,11 +195,7 @@ void TransitionScene::onEnter()
     // only the onExitTransitionDidStart
     _outScene->onExitTransitionDidStart();
     
-    // Route _inScene through the unified lifecycle executor — this ensures
-    // _inScene's onEnter (tree) is processed consistently with all other
-    // enter paths.  TransitionScene then calls onEnterTransitionDidFinish
-    // on _inScene only after the transition completes (see onExit below).
-    NodeLifecycle::enterTree(_inScene);
+    _inScene->onEnter();
 }
 
 // custom onExit
@@ -218,13 +213,10 @@ void TransitionScene::onExit()
     
     // enable events while transitions
     _eventDispatcher->setEnabled(true);
-
-    // Route _outScene through the unified exit lifecycle.
-    NodeLifecycle::exitTree(_outScene);
+    _outScene->onExit();
 
     // _inScene should not receive the onEnter callback
-    // only the onEnterTransitionDidFinish (its onEnter was already
-    // emitted during TransitionScene::onEnter via NodeLifecycle::enterTree).
+    // only the onEnterTransitionDidFinish
     _inScene->onEnterTransitionDidFinish();
 
 #if CC_ENABLE_SCRIPT_BINDING
@@ -247,36 +239,7 @@ void TransitionScene::cleanup()
     Scene::cleanup();
 
     if( _isSendCleanupToScene )
-        NodeLifecycle::cleanupTree(_outScene, ListenerCleanupPolicy::KEEP_LISTENERS);
-}
-
-// custom cleanupWithPolicy: walks _inScene and _outScene when the caller
-// opts in to listener removal (REMOVE_LISTENERS).  These managed scenes
-// are NOT in the regular _children list (they are attached/released
-// directly), so they are not reached by the standard walk in
-// Node::cleanupWithPolicy.
-void TransitionScene::cleanupWithPolicy(ListenerCleanupPolicy policy)
-{
-    // Base class: regular cleanup + listener walk over _children.
-    Scene::cleanupWithPolicy(policy);
-
-    if (policy == ListenerCleanupPolicy::REMOVE_LISTENERS)
-    {
-        // _inScene is the new running scene after the transition; it is
-        // NOT owned by the TransitionScene (the Director owns it), so
-        // we do NOT remove its listeners here — the Director will own
-        // its teardown.
-        //
-        // _outScene is owned by the TransitionScene while the
-        // transition is active.  Its listeners have been preserved
-        // through the transition (KEEP_LISTENERS was used when
-        // TransitionScene::cleanup() invoked NodeLifecycle::cleanupTree
-        // on _outScene).  When the caller opts in to a full teardown
-        // (e.g. Director::reset), we walk _outScene here too so that
-        // every listener registered on it is also removed.
-        if (_outScene)
-            _outScene->cleanupWithPolicy(policy);
-    }
+        _outScene->cleanup();
 }
 
 //
@@ -1456,7 +1419,7 @@ void TransitionTurnOffTiles::onEnter()
 {
     TransitionScene::onEnter();
     _outSceneProxy->setTarget(_outScene);
-    NodeLifecycle::enterTree(_outSceneProxy);
+    _outSceneProxy->onEnter();
 
     Size s = Director::getInstance()->getWinSize();
     float aspect = s.width / s.height;
@@ -1480,8 +1443,7 @@ void TransitionTurnOffTiles::onEnter()
 void TransitionTurnOffTiles::onExit()
 {
     _outSceneProxy->setTarget(nullptr);
-    // _outSceneProxy is a child of the TransitionScene; the unified
-    // exit flow in TransitionScene::onExit will drive onExit for it.
+    _outSceneProxy->onExit();
     TransitionScene::onExit();
 }
 
@@ -1537,7 +1499,7 @@ void TransitionSplitCols::onEnter()
     TransitionScene::onEnter();
 
     _gridProxy->setTarget(_outScene);
-    NodeLifecycle::enterTree(_gridProxy);
+    _gridProxy->onEnter();
 
     ActionInterval* split = action();
     auto seq = Sequence::create
@@ -1574,8 +1536,7 @@ void TransitionSplitCols::draw(Renderer *renderer, const Mat4 &transform, uint32
 void TransitionSplitCols::onExit()
 {
     _gridProxy->setTarget(nullptr);
-    // _gridProxy is a child of the TransitionScene; the unified exit flow
-    // in TransitionScene::onExit will drive onExit for it.
+    _gridProxy->onExit();
     TransitionScene::onExit();
 }
 
@@ -1654,7 +1615,7 @@ void TransitionFadeTR::onEnter()
     TransitionScene::onEnter();
 
     _outSceneProxy->setTarget(_outScene);
-    NodeLifecycle::enterTree(_outSceneProxy);
+    _outSceneProxy->onEnter();
 
     Size s = Director::getInstance()->getWinSize();
     float aspect = s.width / s.height;
@@ -1678,8 +1639,7 @@ void TransitionFadeTR::onEnter()
 void TransitionFadeTR::onExit()
 {
     _outSceneProxy->setTarget(nullptr);
-    // _outSceneProxy is a child of the TransitionScene; the unified
-    // exit flow in TransitionScene::onExit will drive onExit for it.
+    _outSceneProxy->onExit();
     TransitionScene::onExit();
 }
 

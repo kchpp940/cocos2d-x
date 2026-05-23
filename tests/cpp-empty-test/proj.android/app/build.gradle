@@ -2,6 +2,11 @@ import org.gradle.internal.os.OperatingSystem
 
 apply plugin: 'com.android.application'
 
+// Apply cocos2d-x pre-build validation.  This runs before preBuild and
+// CMake configure to catch module / backend / resource inconsistencies
+// between CMake and Gradle.
+apply from: 'CocosPreCheck.gradle'
+
 android {
     compileSdkVersion PROP_COMPILE_SDK_VERSION.toInteger()
 

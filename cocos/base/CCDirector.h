@@ -521,22 +521,7 @@ protected:
     bool _restartDirectorInNextLoop = false; // this flag will be set to true in restart()
     
     void setNextScene();
-
-    /** Unified exit sequence for a leaving scene.
-     *  Calls onExitTransitionDidStart() followed by onExit().
-     *  Safe to call on scenes that are not running (becomes a no-op).
-     */
-    void exitScene(Scene* scene);
-
-    /** Unified enter sequence for an incoming scene.
-     *  Calls onEnter() followed by onEnterTransitionDidFinish().
-     *  When `skipOnEnter` is true, onEnter() is skipped (the scene was
-     *  already entered by a wrapping TransitionScene) but
-     *  onEnterTransitionDidFinish() is still invoked so the enter
-     *  lifecycle completes exactly once.
-     */
-    void enterScene(Scene* scene, bool skipOnEnter);
-
+    
     void updateFrameRate();
 #if !CC_STRIP_FPS
     void showStats();
@@ -618,12 +603,6 @@ protected:
     /* will be the next 'runningScene' in the next frame
      nextScene is a weak reference. */
     Scene *_nextScene = nullptr;
-
-    /* When true, the _nextScene has already received onEnter() from a
-     * TransitionScene that is wrapping it; the unified enter flow will
-     * skip the redundant onEnter() but still emit onEnterTransitionDidFinish()
-     * so the scene's entry lifecycle completes exactly once. */
-    bool _nextScenePreEnteredByTransition = false;
     
     /* If true, then "old" scene will receive the cleanup message */
     bool _sendCleanupToScene = false;

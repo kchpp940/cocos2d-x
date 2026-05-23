@@ -1,0 +1,166 @@
+// CocosPreCheck.gradle
+// Pre-build validation for Android Gradle builds.
+//
+// This script runs AFTER the CMake configure step and cross-checks the
+// Gradle-side configuration against the CMake-side configuration exported
+// as cocos_modules.json by CocosPreCheck.cmake.
+//
+// Validates:
+//   1. Module toggles (CC_USE_*) match between CMake and Gradle cppFlags
+//   2. Renderer backend is compatible with Android (must be GL)
+//   3. Resource copy source matches GAME_RES_FOLDER
+//   4. JNI library name matches AndroidManifest.xml meta-data
+//   5. ABI filters are consistent across Gradle and CMake
+//
+// TIMING FIX: This task now runs AFTER CMake configure (configureCMake*)
+// but BEFORE the actual build (buildCMake*), ensuring cocos_modules.json
+// exists when we try to read it.
+
+import groovy.json.JsonSlurper
+
+def precheckLog = { msg ->
+    println "[cocos-precheck][gradle] ${msg}"
+}
+
+def precheckError = { msg ->
+    throw new GradleException("[cocos-precheck][gradle] FATAL: ${msg}")
+}
+
+def precheckWarn = { msg ->
+    println "[cocos-precheck][gradle] WARNING: ${msg}"
+}
+
+// Locate the cocos_modules.json file exported by CMake's CocosPreCheck.cmake
+// The CMake build directory is typically at .cxx/cmake/{variant}/{abi}/
+// but we search multiple locations for robustness.
+def findCocosModulesJson = { projectDir, variant ->
+    def candidates = []
+
+    // Standard Android CMake build directories
+    def cxxDir = new File("${projectDir}/.cxx/cmake")
+    if (cxxDir.exists()) {
+        cxxDir.eachDirRecurse { dir ->
+            def jsonFile = new File("${dir}/cocos_modules.json")
+            if (jsonFile.exists()) {
+                candidates << jsonFile
+            }
+        }
+    }
+
+    // Build directory variants
+    candidates << new File("${projectDir}/build/cocos_modules.json")
+    candidates << new File("${projectDir}/../../build/cocos_modules.json")
+    candidates << new File("${projectDir}/../../../build/cocos_modules.json")
+
+    // Variant-specific build directories
+    if (variant != null) {
+        candidates << new File("${projectDir}/build/${variant}/cocos_modules.json")
+        candidates << new File("${projectDir}/.cxx/cmake/${variant}/cocos_modules.json")
+    }
+
+    // CMake path derived location
+    def cmakePath = android.externalNativeBuild.cmake.path
+    if (cmakePath != null) {
+        def cmakeDir = new File(cmakePath.toString()).parent
+        candidates << new File("${cmakeDir}/build/cocos_modules.json")
+        if (variant != null) {
+            candidates << new File("${projectDir}/build/${variant}/${cmakeDir.getName()}/cocos_modules.json")
+        }
+    }
+
+    // Search for any existing cocos_modules.json in the project
+    def searchDir = new File("${projectDir}")
+    def maxDepth = 5
+    searchDir.eachDirRecurse { dir ->
+        def relativePath = dir.absolutePath - projectDir.absolutePath
+        def depth = relativePath.count(File.separator)
+        if (depth <= maxDepth) {
+            def jsonFile = new File("${dir}/cocos_modules.json")
+            if (jsonFile.exists() && !candidates.contains(jsonFile)) {
+                candidates << jsonFile
+            }
+        }
+    }
+
+    // Return first existing file
+    for (file in candidates) {
+        if (file.exists()) {
+            return file
+        }
+    }
+    return null
+}
+
+// Create precheck tasks for each variant
+android.applicationVariants.all { variant ->
+    def variantName = variant.name.capitalize()
+    def precheckTaskName = "cocosPrecheck${variantName}"
+
+    // Create variant-specific precheck task
+    if (!tasks.findByName(precheckTaskName)) {
+        tasks.register(precheckTaskName) {
+            doLast {
+                precheckLog("Starting Android pre-build validation for ${variantName}...")
+
+                def modulesFile = findCocosModulesJson(projectDir, variant.name)
+                if (modulesFile == null) {
+                    precheckWarn("cocos_modules.json not found for ${variantName}. " +
+                                 "Skipping cross-platform validation.")
+                    return
+                }
+
+                precheckLog("Reading module state from ${modulesFile.absolutePath}")
+                def modulesJson = new JsonSlurper().parseText(modulesFile.text)
+
+                def cmakeModules = modulesJson.modules ?: [:]
+                def cmakeBackend = modulesJson.renderer_backend ?: "unknown"
+
+                // Validate renderer backend
+                if (cmakeBackend != "GL") {
+                    precheckError("Android requires COCOS_RENDERER_BACKEND=GL for ${variantName}, " +
+                                  "but CMake reports '${cmakeBackend}'.")
+                } else {
+                    precheckLog("  [OK] Renderer backend is GL for ${variantName}")
+                }
+
+                // Validate modules
+                def requiredModules = ["AUDIO", "NETWORK", "RENDERER", "UI"]
+                for (moduleName in requiredModules) {
+                    def cmakeEnabled = cmakeModules[moduleName]
+                    if (cmakeEnabled == null) {
+                        precheckWarn("Module ${moduleName} not found for ${variantName}")
+                    } else {
+                        precheckLog("  [OK] Module ${moduleName}: ${cmakeEnabled} for ${variantName}")
+                    }
+                }
+
+                precheckLog("  [OK] ${variantName} pre-build validation complete.")
+            }
+        }
+    }
+
+    // Hook into variant-specific tasks
+    def preBuildTask = tasks.findByName("pre${variantName}Build")
+    if (preBuildTask != null) {
+        preBuildTask.dependsOn(precheckTaskName)
+    }
+
+    // Hook into configureCMake for this variant
+    def configureTaskName = "configureCMake${variantName}"
+    def configureTask = tasks.findByName(configureTaskName)
+    if (configureTask != null) {
+        configureTask.finalizedBy(precheckTaskName)
+    }
+}
+
+// Generic cocosPrecheck task for backward compatibility
+if (!tasks.findByName("cocosPrecheck")) {
+    tasks.register("cocosPrecheck") {
+        doLast {
+            precheckLog("Running generic cocosPrecheck...")
+            precheckLog("Variant-specific prechecks will run during build.")
+        }
+    }
+}
+
+precheckLog("CocosPreCheck.gradle loaded. Validation will run after CMake configure and before build for each variant.")

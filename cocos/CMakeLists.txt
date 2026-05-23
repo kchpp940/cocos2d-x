@@ -35,40 +35,123 @@ set(COCOS_CORE_LIB cocos2d)
 project(cocos2d_libs)
 
 include(2d/CMakeLists.txt)
-include(3d/CMakeLists.txt)
+
+if(COCOS_MODULE_3D)
+    include(3d/CMakeLists.txt)
+else()
+    set(COCOS_3D_SRC "")
+    set(COCOS_3D_HEADER "")
+endif()
+
 include(platform/CMakeLists.txt)
-include(physics/CMakeLists.txt)
-include(physics3d/CMakeLists.txt)
+
+if(COCOS_MODULE_PHYSICS)
+    include(physics/CMakeLists.txt)
+else()
+    set(COCOS_PHYSICS_SRC "")
+    set(COCOS_PHYSICS_HEADER "")
+endif()
+
+if(COCOS_MODULE_PHYSICS3D)
+    include(physics3d/CMakeLists.txt)
+else()
+    set(COCOS_PHYSICS3D_SRC "")
+    set(COCOS_PHYSICS3D_HEADER "")
+endif()
+
 include(math/CMakeLists.txt)
-include(navmesh/CMakeLists.txt)
-include(renderer/CMakeLists.txt)
+
+if(COCOS_MODULE_NAVMESH)
+    include(navmesh/CMakeLists.txt)
+else()
+    set(COCOS_NAVMESH_SRC "")
+    set(COCOS_NAVMESH_HEADER "")
+endif()
+
+if(COCOS_MODULE_RENDERER)
+    include(renderer/CMakeLists.txt)
+else()
+    set(COCOS_RENDERER_SRC "")
+    set(COCOS_RENDERER_HEADER "")
+endif()
+
 include(base/CMakeLists.txt)
-include(ui/CMakeLists.txt)
-include(network/CMakeLists.txt)
-include(audio/CMakeLists.txt)
+
+if(COCOS_MODULE_UI)
+    include(ui/CMakeLists.txt)
+else()
+    set(COCOS_UI_SRC "")
+    set(COCOS_UI_HEADER "")
+endif()
+
+if(COCOS_MODULE_NETWORK)
+    include(network/CMakeLists.txt)
+else()
+    set(COCOS_NETWORK_SRC "")
+    set(COCOS_NETWORK_HEADER "")
+endif()
+
+if(COCOS_MODULE_AUDIO)
+    include(audio/CMakeLists.txt)
+else()
+    set(COCOS_AUDIO_SRC "")
+    set(COCOS_AUDIO_HEADER "")
+endif()
+
+# VIDEO and WEBVIEW modules are optional and may not have CMakeLists.txt
+if(COCOS_MODULE_VIDEO)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/video/CMakeLists.txt")
+        include(video/CMakeLists.txt)
+    else()
+        set(COCOS_VIDEO_SRC "")
+        set(COCOS_VIDEO_HEADER "")
+    endif()
+else()
+    set(COCOS_VIDEO_SRC "")
+    set(COCOS_VIDEO_HEADER "")
+endif()
+
+if(COCOS_MODULE_WEBVIEW)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/webview/CMakeLists.txt")
+        include(webview/CMakeLists.txt)
+    else()
+        set(COCOS_WEBVIEW_SRC "")
+        set(COCOS_WEBVIEW_HEADER "")
+    endif()
+else()
+    set(COCOS_WEBVIEW_SRC "")
+    set(COCOS_WEBVIEW_HEADER "")
+endif()
 
 # default value for cocos2dx extensions modules build
+# These are aliased to COCOS_MODULE_* for backward compatibility
 option(BUILD_EDITOR_COCOSTUDIO "Build editor support for cocostudio" ON)
-option(BUILD_EDITOR_SPINE "Build editor support for spine" ON)
-option(BUILD_EXTENSIONS "Build extension library" ON)
+option(BUILD_EDITOR_SPINE "Build editor support for spine" ${COCOS_MODULE_SPINE})
+option(BUILD_EXTENSIONS "Build extension library" ${COCOS_MODULE_EXTENSIONS})
 
 if(BUILD_EDITOR_COCOSTUDIO)
     include(editor-support/cocostudio/CMakeLists.txt)
     set(COCOS_EDITOR_SUPPORT_SRC ${COCOS_EDITOR_SUPPORT_SRC} ${COCOS_CS_SRC} ${COCOS_CS_HEADER})
 endif(BUILD_EDITOR_COCOSTUDIO)
 
-if(BUILD_EDITOR_SPINE)
+if(BUILD_EDITOR_SPINE AND COCOS_MODULE_SPINE)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/editor-support/spine/CMakeLists.txt")
         include(editor-support/spine/CMakeLists.txt)
     else()
         message(WARNING "${CMAKE_CURRENT_SOURCE_DIR}/editor-support/spine/CMakeLists.txt not found!")
     endif()
     set(COCOS_EDITOR_SUPPORT_SRC ${COCOS_EDITOR_SUPPORT_SRC} ${COCOS_SPINE_SRC} ${COCOS_SPINE_HEADER})
-endif(BUILD_EDITOR_SPINE)
+elseif(NOT COCOS_MODULE_SPINE)
+    set(COCOS_SPINE_SRC "")
+    set(COCOS_SPINE_HEADER "")
+endif(BUILD_EDITOR_SPINE AND COCOS_MODULE_SPINE)
 
-if(BUILD_EXTENSIONS)
+if(BUILD_EXTENSIONS AND COCOS_MODULE_EXTENSIONS)
     include(../extensions/CMakeLists.txt)
-endif(BUILD_EXTENSIONS)
+elseif(NOT COCOS_MODULE_EXTENSIONS)
+    set(COCOS_EXTENSIONS_SRC "")
+    set(COCOS_EXTENSIONS_HEADER "")
+endif(BUILD_EXTENSIONS AND COCOS_MODULE_EXTENSIONS)
 
 set(COCOS_HEADER cocos2d.h
     ${COCOS_2D_HEADER}
@@ -159,3 +242,11 @@ endif()
 #    # TODO: Only turn this off if ${CMAKE_XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET} < 11.0
 #    target_compile_options(cocos2d PUBLIC $<$<COMPILE_LANGUAGE:CXX>:-fno-aligned-allocation>)
 #endif()
+
+# --------------------------------------------------------------------------
+# Pre-build validation: verify all module toggles, source lists, backends,
+# third-party libs, and startup parameters are consistent across platforms.
+# This runs AFTER the library target is created, so source-list and
+# link-library validation can inspect the real target state.
+# --------------------------------------------------------------------------
+cocos_precheck_run(TARGET_SCOPE ENGINE)

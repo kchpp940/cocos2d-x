@@ -28,7 +28,6 @@ THE SOFTWARE.
 
 // cocos2d includes
 #include "base/CCDirector.h"
-#include "base/CCNodeLifecycle.h"
 
 // standard includes
 #include <string>
@@ -789,6 +788,7 @@ void Director::runWithScene(Scene *scene)
 
 void Director::replaceScene(Scene *scene)
 {
+    //CCASSERT(_runningScene, "Use runWithScene: instead to start the director");
     CCASSERT(scene != nullptr, "the scene should not be null");
     
     if (_runningScene == nullptr) {
@@ -798,21 +798,18 @@ void Director::replaceScene(Scene *scene)
     
     if (scene == _nextScene)
         return;
-
-    // Cancel any previously scheduled (but not yet applied) transition by
-    // forcing an exit + cleanup of the pending _nextScene before replacing it.
-    // KEEP_LISTENERS is intentional: callers that need a full teardown (e.g.
-    // Director::reset) use REMOVE_LISTENERS.
+    
     if (_nextScene)
     {
-        NodeLifecycle::exitAndCleanupTree(_nextScene,
-                                         /*doCleanup=*/true,
-                                         ListenerCleanupPolicy::KEEP_LISTENERS);
+        if (_nextScene->isRunning())
+        {
+            _nextScene->onExit();
+        }
+        _nextScene->cleanup();
         _nextScene = nullptr;
-        _nextScenePreEnteredByTransition = false;
     }
 
-    const ssize_t index = _scenesStack.size() - 1;
+    ssize_t index = _scenesStack.size() - 1;
 
     _sendCleanupToScene = true;
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
@@ -891,7 +888,7 @@ void Director::popToSceneStackLevel(int level)
     if (level >= c)
         return;
 
-    Scene* firstOnStackScene = _scenesStack.back();
+    auto firstOnStackScene = _scenesStack.back();
     if (firstOnStackScene == _runningScene)
     {
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
@@ -905,19 +902,17 @@ void Director::popToSceneStackLevel(int level)
         --c;
     }
 
-    // Pop stack until reaching the desired level, using the unified exit
-    // flow for every scene that is being discarded.  KEEP_LISTENERS is
-    // intentional to preserve pre-v3.16 compatibility (issue #18104);
-    // callers that need a full teardown should invoke
-    // cleanupWithPolicy(REMOVE_LISTENERS) explicitly.
+    // pop stack until reaching desired level
     while (c > level)
     {
-        Scene* current = _scenesStack.back();
+        auto current = _scenesStack.back();
 
-        NodeLifecycle::exitAndCleanupTree(current,
-                                         /*doCleanup=*/true,
-                                         ListenerCleanupPolicy::KEEP_LISTENERS);
+        if (current->isRunning())
+        {
+            current->onExit();
+        }
 
+        current->cleanup();
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
         auto sEngine = ScriptEngineManager::getInstance()->getScriptEngine();
         if (sEngine)
@@ -959,20 +954,13 @@ void Director::reset()
             sEngine->releaseScriptObject(this, _runningScene);
         }
 #endif // CC_ENABLE_GC_FOR_NATIVE_OBJECTS
-        // Use the unified lifecycle executor for exit + full teardown.
-        // ListenerCleanupPolicy::REMOVE_LISTENERS ensures every event
-        // listener on the running scene (and its descendants) is also
-        // removed; the subsequent removeAllEventListeners() on the
-        // dispatcher is therefore just a safety net.
-        NodeLifecycle::exitAndCleanupTree(_runningScene,
-                                         /*doCleanup=*/true,
-                                         ListenerCleanupPolicy::REMOVE_LISTENERS);
+        _runningScene->onExit();
+        _runningScene->cleanup();
         _runningScene->release();
     }
     
     _runningScene = nullptr;
     _nextScene = nullptr;
-    _nextScenePreEnteredByTransition = false;
 
     if (_eventDispatcher)
         _eventDispatcher->dispatchEvent(_eventResetDirector);
@@ -988,12 +976,8 @@ void Director::reset()
     
     if(_notificationNode)
     {
-        // Route the notification-node teardown through the unified
-        // lifecycle executor — exit first, then cleanup with listener
-        // removal because this is a full director reset.
-        NodeLifecycle::exitAndCleanupTree(_notificationNode,
-                                         /*doCleanup=*/true,
-                                         ListenerCleanupPolicy::REMOVE_LISTENERS);
+        _notificationNode->onExit();
+        _notificationNode->cleanup();
         _notificationNode->release();
     }
     
@@ -1086,77 +1070,44 @@ void Director::restartDirector()
 #endif
 }
 
-void Director::exitScene(Scene* scene)
-{
-    if (scene == nullptr)
-        return;
-
-    // Delegate to the unified lifecycle executor.
-    NodeLifecycle::exitTree(scene);
-}
-
-void Director::enterScene(Scene* scene, bool skipOnEnter)
-{
-    if (scene == nullptr)
-        return;
-
-    if (skipOnEnter)
-    {
-        // The scene has already received onEnter() from a wrapping
-        // TransitionScene; only emit onEnterTransitionDidFinish().
-        scene->onEnterTransitionDidFinish();
-    }
-    else
-    {
-        // Full enter lifecycle through the unified executor.
-        NodeLifecycle::enterTree(scene);
-    }
-}
-
 void Director::setNextScene()
 {
     _eventDispatcher->dispatchEvent(_beforeSetNextScene);
 
-    const bool runningIsTransition = dynamic_cast<TransitionScene*>(_runningScene) != nullptr;
-    const bool newIsTransition = dynamic_cast<TransitionScene*>(_nextScene) != nullptr;
+    bool runningIsTransition = dynamic_cast<TransitionScene*>(_runningScene) != nullptr;
+    bool newIsTransition = dynamic_cast<TransitionScene*>(_nextScene) != nullptr;
 
-    // Exit + optional cleanup of the outgoing scene. Transitions own their own
-    // lifecycle (they internally manage _outScene / _inScene) so the director
-    // only performs the exit/cleanup pass for non-transition scenes.
-    //
-    // KEEP_LISTENERS is intentional: callers that need a full teardown
-    // (e.g. Director::reset) use REMOVE_LISTENERS; the ordinary scene
-    // switch preserves listeners for pre-v3.16 compatibility (issue
-    // #18104).
-    if (!newIsTransition)
-    {
-        if (_runningScene)
-        {
-            NodeLifecycle::exitAndCleanupTree(_runningScene,
-                                             _sendCleanupToScene,
-                                             ListenerCleanupPolicy::KEEP_LISTENERS);
-        }
-    }
+    // If it is not a transition, call onExit/cleanup
+     if (! newIsTransition)
+     {
+         if (_runningScene)
+         {
+             _runningScene->onExitTransitionDidStart();
+             _runningScene->onExit();
+         }
+ 
+         // issue #709. the root node (scene) should receive the cleanup message too
+         // otherwise it might be leaked.
+         if (_sendCleanupToScene && _runningScene)
+         {
+             _runningScene->cleanup();
+         }
+     }
 
     if (_runningScene)
     {
         _runningScene->release();
     }
-
-    Scene* incoming = _nextScene;
-    const bool preEnteredByTransition = _nextScenePreEnteredByTransition;
-    _runningScene = incoming;
+    _runningScene = _nextScene;
+    _nextScene->retain();
     _nextScene = nullptr;
-    _nextScenePreEnteredByTransition = false;
 
-    // Enter the incoming scene. When it is a TransitionScene we skip the
-    // director-level enter pass because TransitionScene::onEnter / onExit
-    // already drive the wrapped scenes' lifecycle.
-    if (!runningIsTransition && incoming)
+    if ((! runningIsTransition) && _runningScene)
     {
-        enterScene(incoming, preEnteredByTransition);
+        _runningScene->onEnter();
+        _runningScene->onEnterTransitionDidFinish();
     }
-
+    
     _eventDispatcher->dispatchEvent(_afterSetNextScene);
 }
 
@@ -1360,17 +1311,18 @@ void Director::setContentScaleFactor(float scaleFactor)
 
 void Director::setNotificationNode(Node *node)
 {
-    // Unified exit flow for the previously set notification node.
 	if (_notificationNode != nullptr){
-		NodeLifecycle::exitAndCleanupTree(_notificationNode, /*doCleanup=*/true);
+		_notificationNode->onExitTransitionDidStart();
+		_notificationNode->onExit();
+		_notificationNode->cleanup();
 	}
 	CC_SAFE_RELEASE(_notificationNode);
 
 	_notificationNode = node;
 	if (node == nullptr)
 		return;
-	// Unified enter flow for the new notification node.
-	NodeLifecycle::enterTree(_notificationNode);
+	_notificationNode->onEnter();
+	_notificationNode->onEnterTransitionDidFinish();
     CC_SAFE_RETAIN(_notificationNode);
 }
 

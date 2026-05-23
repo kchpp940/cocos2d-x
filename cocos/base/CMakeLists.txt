@@ -80,8 +80,6 @@ set(COCOS_BASE_HEADER
     base/CCScheduler.h
     base/CCEventType.h
     base/CCIMEDispatcher.h
-    base/CCNodeLifecycle.h
-    base/CCListenerCleanupPolicy.h
     )
 
 set(COCOS_BASE_SRC
@@ -112,7 +110,6 @@ set(COCOS_BASE_SRC
     base/CCEventTouch.cpp
     base/CCIMEDispatcher.cpp
     base/CCNS.cpp
-    base/CCNodeLifecycle.cpp
     base/CCProfiling.cpp
     base/CCProperties.cpp
     base/CCRef.cpp

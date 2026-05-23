@@ -112,7 +112,6 @@ public:
     virtual void onEnter() override;
     virtual void onExit() override;
     virtual void cleanup() override;
-    virtual void cleanupWithPolicy(ListenerCleanupPolicy policy) override;
     
 CC_CONSTRUCTOR_ACCESS:
     TransitionScene();

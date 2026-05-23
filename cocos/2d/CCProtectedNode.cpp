@@ -30,7 +30,6 @@
 #include "2d/CCProtectedNode.h"
 
 #include "base/CCDirector.h"
-#include "base/CCNodeLifecycle.h"
 #include "2d/CCScene.h"
 
 NS_CC_BEGIN
@@ -70,26 +69,9 @@ void ProtectedNode::cleanup()
 #endif // #if CC_ENABLE_SCRIPT_BINDING
     
     Node::cleanup();
-    // Route protected-children cleanup through the unified lifecycle executor.
+    // timers
     for( const auto &child: _protectedChildren)
-        NodeLifecycle::cleanupTree(child, ListenerCleanupPolicy::KEEP_LISTENERS);
-}
-
-void ProtectedNode::cleanupWithPolicy(ListenerCleanupPolicy policy)
-{
-    // Base class performs the standard cleanup (regular children) and,
-    // when policy == REMOVE_LISTENERS, the regular-children listener
-    // walk.  ProtectedNode is also responsible for walking
-    // _protectedChildren so that event listeners registered on
-    // protected children are removed when the caller opts in to a
-    // full teardown.
-    Node::cleanupWithPolicy(policy);
-
-    if (policy == ListenerCleanupPolicy::REMOVE_LISTENERS)
-    {
-        for (const auto& child : _protectedChildren)
-            child->cleanupWithPolicy(policy);
-    }
+        child->cleanup();
 }
 
 void ProtectedNode::addProtectedChild(cocos2d::Node *child)
@@ -174,16 +156,17 @@ void ProtectedNode::removeProtectedChild(cocos2d::Node *child, bool cleanup)
         // IMPORTANT:
         //  -1st do onExit
         //  -2nd cleanup
-        //
-        // KEEP_LISTENERS is intentional here to preserve pre-v3.16
-        // compatibility (issue #18104).
         if (_running)
         {
-            NodeLifecycle::exitAndCleanupTree(child, cleanup, ListenerCleanupPolicy::KEEP_LISTENERS);
+            child->onExitTransitionDidStart();
+            child->onExit();
         }
-        else if (cleanup)
+        
+        // If you don't do cleanup, the child's actions will not get removed and the
+        // its scheduledSelectors_ dict will not get released!
+        if (cleanup)
         {
-            NodeLifecycle::cleanupTree(child, ListenerCleanupPolicy::KEEP_LISTENERS);
+            child->cleanup();
         }
         
         // set parent nil at the end
@@ -213,16 +196,15 @@ void ProtectedNode::removeAllProtectedChildrenWithCleanup(bool cleanup)
         // IMPORTANT:
         //  -1st do onExit
         //  -2nd cleanup
-        //
-        // KEEP_LISTENERS is intentional here to preserve pre-v3.16
-        // compatibility (issue #18104).
         if(_running)
         {
-            NodeLifecycle::exitAndCleanupTree(child, cleanup, ListenerCleanupPolicy::KEEP_LISTENERS);
+            child->onExitTransitionDidStart();
+            child->onExit();
         }
-        else if (cleanup)
+        
+        if (cleanup)
         {
-            NodeLifecycle::cleanupTree(child, ListenerCleanupPolicy::KEEP_LISTENERS);
+            child->cleanup();
         }
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
         auto sEngine = ScriptEngineManager::getInstance()->getScriptEngine();

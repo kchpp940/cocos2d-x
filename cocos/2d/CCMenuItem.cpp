@@ -781,22 +781,6 @@ void MenuItemToggle::cleanup()
     MenuItem::cleanup();
 }
 
-void MenuItemToggle::cleanupWithPolicy(ListenerCleanupPolicy policy)
-{
-    // Base class performs the standard cleanup and, when
-    // policy == REMOVE_LISTENERS, the regular-children listener walk.
-    // MenuItemToggle also owns _subItems, which are NOT in the
-    // regular _children list, so we walk them here when doing a full
-    // teardown.
-    MenuItem::cleanupWithPolicy(policy);
-
-    if (policy == ListenerCleanupPolicy::REMOVE_LISTENERS)
-    {
-        for (const auto& item : _subItems)
-            item->cleanupWithPolicy(policy);
-    }
-}
-
 void MenuItemToggle::setSelectedIndex(unsigned int index)
 {
     if( index != _selectedIndex && _subItems.size() > 0 )
