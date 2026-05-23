@@ -32,11 +32,18 @@ THE SOFTWARE.
 #include <functional>
 #include <string>
 
+#include "audio/android/AudioDiagLog.h"
+
 #define SL_SAFE_DELETE(obj) \
-    if ((obj) != nullptr) { delete (obj); (obj) = nullptr; }
+    if ((obj) != nullptr) { \
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "OpenSL", "safe_delete", \
+                   AUDIO_KV("ptr", static_cast<const void*>(obj))); \
+        delete (obj); (obj) = nullptr; }
 
 #define SL_DESTROY_OBJ(OBJ)    \
     if ((OBJ) != nullptr) { \
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "OpenSL", "destroy_obj", \
+                   AUDIO_KV("obj", static_cast<const void*>(OBJ))); \
         (*(OBJ))->Destroy(OBJ); \
         (OBJ) = nullptr; \
     }
@@ -44,18 +51,24 @@ THE SOFTWARE.
 #define SL_RETURN_VAL_IF_FAILED(r, rval, ...) \
     if (r != SL_RESULT_SUCCESS) {\
         ALOGE(__VA_ARGS__); \
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "OpenSL", "sl_return_val_fail", \
+                   AUDIO_KV("result", static_cast<long>(r))); \
         return rval; \
     }
 
 #define SL_RETURN_IF_FAILED(r, ...) \
     if (r != SL_RESULT_SUCCESS) {\
         ALOGE(__VA_ARGS__); \
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "OpenSL", "sl_return_fail", \
+                   AUDIO_KV("result", static_cast<long>(r))); \
         return; \
     }
 
 #define SL_PRINT_ERROR_IF_FAILED(r, ...) \
     if (r != SL_RESULT_SUCCESS) {\
         ALOGE(__VA_ARGS__); \
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "OpenSL", "sl_print_error", \
+                   AUDIO_KV("result", static_cast<long>(r))); \
     }
 
 typedef std::function<int(const std::string&, off_t* start, off_t* length)> FdGetterCallback;

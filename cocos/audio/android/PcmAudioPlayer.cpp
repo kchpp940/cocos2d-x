@@ -29,6 +29,7 @@ THE SOFTWARE.
 #include "audio/android/PcmAudioPlayer.h"
 #include "audio/android/AudioMixerController.h"
 #include "audio/android/ICallerThreadUtils.h"
+#include "audio/android/AudioDiagLog.h"
 
 namespace cocos2d {
 
@@ -40,11 +41,17 @@ PcmAudioPlayer::PcmAudioPlayer(AudioMixerController * controller, ICallerThreadU
         , _callerThreadUtils(callerThreadUtils)
 {
     ALOGV("PcmAudioPlayer constructor: %p", this);
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "ctor",
+               AUDIO_KV("this", static_cast<const void*>(this)));
 }
 
 PcmAudioPlayer::~PcmAudioPlayer()
 {
     ALOGV("In the destructor of PcmAudioPlayer (%p)", this);
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "dtor",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("url", _url.c_str())
+               .add("track", static_cast<const void*>(_track)));
     delete _track;
 }
 
@@ -54,6 +61,17 @@ bool PcmAudioPlayer::prepare(const std::string &url, const PcmData &decResult)
     _decResult = decResult;
 
     _track = new (std::nothrow) Track(_decResult);
+    if (_track != nullptr)
+    {
+        _track->setAudioId(_id);
+    }
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "prepare",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("url", url.c_str())
+               .add("sampleRate", static_cast<int>(decResult.sampleRate))
+               .add("numChannels", static_cast<int>(decResult.numChannels))
+               .add("totalFrames", static_cast<long long>(decResult.totalFrames))
+               .add("track", static_cast<const void*>(_track)));
 
     std::thread::id callerThreadId = _callerThreadUtils->getCallerThreadId();
 
@@ -70,10 +88,16 @@ bool PcmAudioPlayer::prepare(const std::string &url, const PcmData &decResult)
     _track->onStateChanged = [this, callerThreadId](Track::State state) {
         // It maybe in sub thread
         Track::State prevState = _track->getPrevState();
+        AUDIO_DIAG(CATEGORY_THREAD, _id, "PcmAudioPlayer", "track_state_changed",
+                   AUDIO_KV("state", static_cast<int>(state))
+                   .add("prevState", static_cast<int>(prevState))
+                   .add("sameAsCaller", static_cast<bool>(callerThreadId == std::this_thread::get_id())));
         auto func = [this, state, prevState](){
             // It's in caller's thread
             if (state == Track::State::OVER && prevState != Track::State::STOPPED)
             {
+                AUDIO_DIAG(CATEGORY_THREAD, _id, "PcmAudioPlayer", "fire_OVER",
+                           AUDIO_KV("hasCallback", static_cast<bool>(_playEventCallback != nullptr)));
                 if (_playEventCallback != nullptr)
                 {
                     _playEventCallback(State::OVER);
@@ -81,6 +105,8 @@ bool PcmAudioPlayer::prepare(const std::string &url, const PcmData &decResult)
             }
             else if (state == Track::State::STOPPED)
             {
+                AUDIO_DIAG(CATEGORY_THREAD, _id, "PcmAudioPlayer", "fire_STOPPED",
+                           AUDIO_KV("hasCallback", static_cast<bool>(_playEventCallback != nullptr)));
                 if (_playEventCallback != nullptr)
                 {
                     _playEventCallback(State::STOPPED);
@@ -88,6 +114,8 @@ bool PcmAudioPlayer::prepare(const std::string &url, const PcmData &decResult)
             }
             else if (state == Track::State::DESTROYED)
             {
+                AUDIO_DIAG(CATEGORY_THREAD, _id, "PcmAudioPlayer", "fire_DESTROYED_self_delete",
+                           AUDIO_KV("this", static_cast<const void*>(this)));
                 delete this;
             }
         };
@@ -110,6 +138,8 @@ bool PcmAudioPlayer::prepare(const std::string &url, const PcmData &decResult)
 void PcmAudioPlayer::rewind()
 {
     ALOGW("PcmAudioPlayer::rewind isn't supported!");
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "rewind_not_supported",
+               AUDIO_KV("url", _url.c_str()));
 }
 
 void PcmAudioPlayer::setVolume(float volume)
@@ -161,6 +191,10 @@ void PcmAudioPlayer::play()
 {
     // put track to AudioMixerController
     ALOGV("PcmAudioPlayer (%p) play, url: %s", this, _url.c_str());
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "play",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("url", _url.c_str())
+               .add("track", static_cast<const void*>(_track)));
     _controller->addTrack(_track);
     _track->setState(Track::State::PLAYING);
 }
@@ -168,18 +202,28 @@ void PcmAudioPlayer::play()
 void PcmAudioPlayer::pause()
 {
     ALOGV("PcmAudioPlayer (%p) pause, url: %s", this, _url.c_str());
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "pause",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("url", _url.c_str()));
     _track->setState(Track::State::PAUSED);
 }
 
 void PcmAudioPlayer::resume()
 {
     ALOGV("PcmAudioPlayer (%p) resume, url: %s", this, _url.c_str());
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "resume",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("url", _url.c_str()));
     _track->setState(Track::State::RESUMED);
 }
 
 void PcmAudioPlayer::stop()
 {
     ALOGV("PcmAudioPlayer (%p) stop, url: %s", this, _url.c_str());
+    AUDIO_DIAG(CATEGORY_PLAYER, _id, "PcmAudioPlayer", "stop",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("url", _url.c_str())
+               .add("track", static_cast<const void*>(_track)));
     _track->setState(Track::State::STOPPED);
 }
 

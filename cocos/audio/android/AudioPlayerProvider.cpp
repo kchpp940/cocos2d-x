@@ -35,6 +35,7 @@ THE SOFTWARE.
 #include "audio/android/CCThreadPool.h"
 #include "audio/android/ICallerThreadUtils.h"
 #include "audio/android/utils/Utils.h"
+#include "audio/android/AudioDiagLog.h"
 
 #include <sys/system_properties.h>
 #include <stdlib.h>
@@ -87,12 +88,19 @@ AudioPlayerProvider::AudioPlayerProvider(SLEngineItf engineItf, SLObjectItf outp
           _threadPool(ThreadPool::newCachedThreadPool(1, 8, 5, 2, 2))
 {
     ALOGI("deviceSampleRate: %d, bufferSizeInFrames: %d", _deviceSampleRate, _bufferSizeInFrames);
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioPlayerProvider", "ctor",
+               AUDIO_KV("deviceSampleRate", deviceSampleRate)
+               .add("bufferSizeInFrames", bufferSizeInFrames)
+               .add("apiLevel", getSystemAPILevel()));
     if (getSystemAPILevel() >= 17)
     {
         _mixController = new (std::nothrow) AudioMixerController(_bufferSizeInFrames, _deviceSampleRate, 2);
         _mixController->init();
         _pcmAudioService = new (std::nothrow) PcmAudioService(engineItf, outputMixObject);
         _pcmAudioService->init(_mixController, 2, deviceSampleRate, bufferSizeInFrames * 2);
+        AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioPlayerProvider", "pcm_backend_ready",
+                   AUDIO_KV("mixController", static_cast<const void*>(_mixController))
+                   .add("pcmAudioService", static_cast<const void*>(_pcmAudioService)));
     }
 
     ALOG_ASSERT(callerThreadUtils != nullptr, "Caller thread utils parameter should not be nullptr!");
@@ -101,6 +109,9 @@ AudioPlayerProvider::AudioPlayerProvider(SLEngineItf engineItf, SLObjectItf outp
 AudioPlayerProvider::~AudioPlayerProvider()
 {
     ALOGV("~AudioPlayerProvider()");
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioPlayerProvider", "dtor",
+               AUDIO_KV("pcmCache", static_cast<int>(_pcmCache.size()))
+               .add("preloadCallbacks", static_cast<int>(_preloadCallbackMap.size())));
     UrlAudioPlayer::stopAll();
 
     SL_SAFE_DELETE(_pcmAudioService);
@@ -110,6 +121,9 @@ AudioPlayerProvider::~AudioPlayerProvider()
 
 IAudioPlayer *AudioPlayerProvider::getAudioPlayer(const std::string &audioFilePath)
 {
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioPlayerProvider", "getAudioPlayer_begin",
+               AUDIO_KV("path", audioFilePath.c_str())
+               .add("apiLevel", getSystemAPILevel()));
     // Pcm data decoding by OpenSLES API only supports in API level 17 and later.
     if (getSystemAPILevel() < 17)
     {
@@ -132,6 +146,9 @@ IAudioPlayer *AudioPlayerProvider::getAudioPlayer(const std::string &audioFilePa
         _pcmCacheMutex.unlock();
         player = obtainPcmAudioPlayer(audioFilePath, pcmData);
         ALOGV_IF(player == nullptr, "%s, %d: player is nullptr, path: %s", __FUNCTION__, __LINE__, audioFilePath.c_str());
+        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "getAudioPlayer_from_cache",
+                   AUDIO_KV("path", audioFilePath.c_str())
+                   .add("player", static_cast<const void*>(player)));
     }
     else
     {
@@ -162,6 +179,10 @@ IAudioPlayer *AudioPlayerProvider::getAudioPlayer(const std::string &audioFilePa
                     *isSucceed = succeed;
                     *isPreloadFinished = true;
                     ALOGV("FileInfo (%p), Set isSucceed flag: %d, path: %s", infoPtr, succeed, url.c_str());
+                    AUDIO_DIAG(CATEGORY_THREAD, -1, "AudioPlayerProvider", "preload_callback_inline",
+                               AUDIO_KV("path", url.c_str())
+                               .add("succeed", succeed)
+                               .add("returnFromCache", *isReturnFromCache));
                 }, true);
 
                 if (!*isReturnFromCache && !*isPreloadFinished)
@@ -183,11 +204,15 @@ IAudioPlayer *AudioPlayerProvider::getAudioPlayer(const std::string &audioFilePa
                     else
                     {
                         ALOGE("pcm data is invalid, path: %s", audioFilePath.c_str());
+                        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "pcm_data_invalid",
+                                   AUDIO_KV("path", audioFilePath.c_str()));
                     }
                 }
                 else
                 {
                     ALOGE("FileInfo (%p), preloadEffect (%s) failed", &info, audioFilePath.c_str());
+                    AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "preload_effect_fail",
+                               AUDIO_KV("path", audioFilePath.c_str()));
                 }
             }
             else
@@ -199,10 +224,15 @@ IAudioPlayer *AudioPlayerProvider::getAudioPlayer(const std::string &audioFilePa
         else
         {
             ALOGE("File info is invalid, path: %s", audioFilePath.c_str());
+            AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "file_info_invalid",
+                       AUDIO_KV("path", audioFilePath.c_str()));
         }
     }
 
     ALOGV_IF(player == nullptr, "%s, %d return nullptr", __FUNCTION__, __LINE__);
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioPlayerProvider", "getAudioPlayer_end",
+               AUDIO_KV("path", audioFilePath.c_str())
+               .add("player", static_cast<const void*>(player)));
     return player;
 }
 
@@ -303,6 +333,9 @@ void AudioPlayerProvider::preloadEffect(const AudioFileInfo &info, const Preload
 
         _threadPool->pushTask([this, audioFilePath](int tid) {
             ALOGV("AudioPlayerProvider::preloadEffect: (%s)", audioFilePath.c_str());
+            AUDIO_DIAG(CATEGORY_THREAD, -1, "AudioPlayerProvider", "preload_worker_begin",
+                       AUDIO_KV("path", audioFilePath.c_str())
+                       .add("tid", tid));
             PcmData d;
             AudioDecoder* decoder = AudioDecoderProvider::createAudioDecoder(_engineItf, audioFilePath, _bufferSizeInFrames, _deviceSampleRate, _fdGetterCallback);
             bool ret = decoder != nullptr && decoder->start();
@@ -315,9 +348,15 @@ void AudioPlayerProvider::preloadEffect(const AudioFileInfo &info, const Preload
             else
             {
                 ALOGE("decode (%s) failed!", audioFilePath.c_str());
+                AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "preload_decode_fail",
+                           AUDIO_KV("path", audioFilePath.c_str())
+                           .add("decoder", static_cast<const void*>(decoder)));
             }
 
             ALOGV("decode %s", (ret ? "succeed" : "failed"));
+            AUDIO_DIAG(CATEGORY_THREAD, -1, "AudioPlayerProvider", "preload_worker_done",
+                       AUDIO_KV("path", audioFilePath.c_str())
+                       .add("success", ret));
 
             std::lock_guard<std::mutex> lk(_preloadCallbackMutex);
             auto&& preloadIter = _preloadCallbackMap.find(audioFilePath);
@@ -325,6 +364,9 @@ void AudioPlayerProvider::preloadEffect(const AudioFileInfo &info, const Preload
             {
                 auto&& params = preloadIter->second;
                 ALOGV("preload (%s) callback count: %d", audioFilePath.c_str(), (int)params.size());
+                AUDIO_DIAG(CATEGORY_THREAD, -1, "AudioPlayerProvider", "preload_callbacks_fire",
+                           AUDIO_KV("path", audioFilePath.c_str())
+                           .add("count", static_cast<int>(params.size())));
                 PcmData result = decoder->getResult();
                 for (auto&& param : params)
                 {
@@ -438,17 +480,24 @@ void AudioPlayerProvider::clearPcmCache(const std::string &audioFilePath)
     if (iter != _pcmCache.end())
     {
         ALOGV("clear pcm cache: (%s)", audioFilePath.c_str());
+        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "clearPcmCache",
+                   AUDIO_KV("path", audioFilePath.c_str())
+                   .add("cacheSizeBefore", static_cast<int>(_pcmCache.size())));
         _pcmCache.erase(iter);
     }
     else
     {
         ALOGW("Couldn't find the pcm cache: (%s)", audioFilePath.c_str());
+        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "clearPcmCache_miss",
+                   AUDIO_KV("path", audioFilePath.c_str()));
     }
 }
 
 void AudioPlayerProvider::clearAllPcmCaches()
 {
     std::lock_guard<std::mutex> lk(_pcmCacheMutex);
+    AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "clearAllPcmCaches",
+               AUDIO_KV("cacheSize", static_cast<int>(_pcmCache.size())));
     _pcmCache.clear();
 }
 
@@ -463,10 +512,15 @@ PcmAudioPlayer *AudioPlayerProvider::obtainPcmAudioPlayer(const std::string &url
         {
             pcmPlayer->prepare(url, pcmData);
         }
+        AUDIO_DIAG(CATEGORY_PLAYER, -1, "AudioPlayerProvider", "obtainPcmAudioPlayer",
+                   AUDIO_KV("url", url.c_str())
+                   .add("player", static_cast<const void*>(pcmPlayer)));
     }
     else
     {
         ALOGE("obtainPcmAudioPlayer failed, pcmData isn't valid!");
+        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioPlayerProvider", "obtainPcmAudioPlayer_invalid_pcm",
+                   AUDIO_KV("url", url.c_str()));
     }
     return pcmPlayer;
 }
@@ -485,7 +539,17 @@ UrlAudioPlayer *AudioPlayerProvider::createUrlAudioPlayer(
     bool ret = urlPlayer->prepare(info.url, locatorType, info.assetFd, info.start, info.length);
     if (!ret)
     {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioPlayerProvider", "createUrlAudioPlayer_fail",
+                   AUDIO_KV("url", info.url.c_str())
+                   .add("locatorType", static_cast<unsigned>(locatorType)));
         SL_SAFE_DELETE(urlPlayer);
+    }
+    else
+    {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioPlayerProvider", "createUrlAudioPlayer_ok",
+                   AUDIO_KV("url", info.url.c_str())
+                   .add("locatorType", static_cast<unsigned>(locatorType))
+                   .add("player", static_cast<const void*>(urlPlayer)));
     }
     return urlPlayer;
 }

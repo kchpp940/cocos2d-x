@@ -43,7 +43,7 @@ public:
     // Override Functions Begin
     virtual int getId() const override { return _id; };
 
-    virtual void setId(int id) override { _id = id; };
+    virtual void setId(int id) override { _id = id; if (_track != nullptr) { _track->setAudioId(id); } };
 
     virtual std::string getUrl() const override { return _url; };
 

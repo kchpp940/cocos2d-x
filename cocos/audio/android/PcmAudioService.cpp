@@ -27,6 +27,7 @@ THE SOFTWARE.
 
 #include "audio/android/PcmAudioService.h"
 #include "audio/android/AudioMixerController.h"
+#include "audio/android/AudioDiagLog.h"
 
 namespace cocos2d {
 
@@ -40,6 +41,8 @@ public:
     static void samplePlayerCallback(SLAndroidSimpleBufferQueueItf bq, void *context)
     {
         PcmAudioService *thiz = reinterpret_cast<PcmAudioService *>(context);
+        AUDIO_DIAG(CATEGORY_THREAD, -1, "PcmAudioService", "sl_bq_callback",
+                   AUDIO_KV("service", static_cast<const void*>(thiz)));
         thiz->bqFetchBufferCallback(bq);
     }
 };
@@ -49,11 +52,19 @@ PcmAudioService::PcmAudioService(SLEngineItf engineItf, SLObjectItf outputMixObj
           _playItf(nullptr), _volumeItf(nullptr), _bufferQueueItf(nullptr), _numChannels(-1),
           _sampleRate(-1), _bufferSizeInBytes(0), _controller(nullptr), _isInitialised(false)
 {
+    AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "ctor",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("engineItf", static_cast<const void*>(engineItf))
+               .add("outputMixObj", static_cast<const void*>(outputMixObject)));
 }
 
 PcmAudioService::~PcmAudioService()
 {
     ALOGV("PcmAudioServicee() (%p), before destroy play object", this);
+    AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "dtor",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("playObj", static_cast<const void*>(_playObj))
+               .add("isInitialised", _isInitialised));
     SL_DESTROY_OBJ(_playObj);
     ALOGV("PcmAudioServicee() end");
 }
@@ -64,6 +75,8 @@ bool PcmAudioService::enqueue()
     {
         if (_controller->isPaused())
         {
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "enqueue_silent_paused",
+                       AUDIO_KV("silenceSize", static_cast<int>(__silenceData.size())));
             SLresult r = (*_bufferQueueItf)->Enqueue(_bufferQueueItf, __silenceData.data(), __silenceData.size());
             SL_RETURN_VAL_IF_FAILED(r, false, "enqueue silent data failed!");
         }
@@ -73,12 +86,16 @@ bool PcmAudioService::enqueue()
 
             auto current = _controller->current();
             ALOG_ASSERT(current != nullptr, "current buffer is nullptr ...");
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "enqueue_mixed",
+                       AUDIO_KV("bufSize", static_cast<long>(current->size)));
             SLresult r = (*_bufferQueueItf)->Enqueue(_bufferQueueItf, current->buf, current->size);
             SL_RETURN_VAL_IF_FAILED(r, false, "enqueue failed!");
         }
     }
     else
     {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "enqueue_silent_no_tracks",
+                   AUDIO_KV("silenceSize", static_cast<int>(__silenceData.size())));
         SLresult r = (*_bufferQueueItf)->Enqueue(_bufferQueueItf, __silenceData.data(), __silenceData.size());
         SL_RETURN_VAL_IF_FAILED(r, false, "enqueue silent data failed!");
     }
@@ -90,6 +107,9 @@ void PcmAudioService::bqFetchBufferCallback(SLAndroidSimpleBufferQueueItf bq)
 {
     // FIXME: PcmAudioService instance may be destroyed, we need to find a way to wait...
     // It's in sub thread
+    AUDIO_DIAG(CATEGORY_THREAD, -1, "PcmAudioService", "bq_fetch",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("hasPlayingTracks", _controller ? _controller->hasPlayingTacks() : false));
     enqueue();
 }
 
@@ -99,6 +119,11 @@ bool PcmAudioService::init(AudioMixerController* controller, int numChannels, in
     _numChannels = numChannels;
     _sampleRate = sampleRate;
     _bufferSizeInBytes = bufferSizeInBytes;
+
+    AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_begin",
+               AUDIO_KV("numChannels", numChannels)
+               .add("sampleRate", sampleRate)
+               .add("bufferSizeInBytes", bufferSizeInBytes));
 
     SLuint32 channelMask = SL_SPEAKER_FRONT_CENTER;
 
@@ -145,24 +170,66 @@ bool PcmAudioService::init(AudioMixerController* controller, int numChannels, in
 
     r = (*_engineItf)->CreateAudioPlayer(_engineItf, &_playObj, &source, &sink,
                                          sizeof(ids) / sizeof(ids[0]), ids, req);
-    SL_RETURN_VAL_IF_FAILED(r, false, "CreateAudioPlayer failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("CreateAudioPlayer failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "CreateAudioPlayer")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     r = (*_playObj)->Realize(_playObj, SL_BOOLEAN_FALSE);
-    SL_RETURN_VAL_IF_FAILED(r, false, "Realize failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("Realize failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "Realize")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     r = (*_playObj)->GetInterface(_playObj, SL_IID_PLAY, &_playItf);
-    SL_RETURN_VAL_IF_FAILED(r, false, "GetInterface SL_IID_PLAY failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("GetInterface SL_IID_PLAY failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "GetInterface_PLAY")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     r = (*_playObj)->GetInterface(_playObj, SL_IID_VOLUME, &_volumeItf);
-    SL_RETURN_VAL_IF_FAILED(r, false, "GetInterface SL_IID_VOLUME failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("GetInterface SL_IID_VOLUME failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "GetInterface_VOLUME")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     r = (*_playObj)->GetInterface(_playObj, SL_IID_ANDROIDSIMPLEBUFFERQUEUE, &_bufferQueueItf);
-    SL_RETURN_VAL_IF_FAILED(r, false, "GetInterface SL_IID_ANDROIDSIMPLEBUFFERQUEUE failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("GetInterface SL_IID_ANDROIDSIMPLEBUFFERQUEUE failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "GetInterface_BUFFERQUEUE")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     r = (*_bufferQueueItf)->RegisterCallback(_bufferQueueItf,
                                              SLPcmAudioPlayerCallbackProxy::samplePlayerCallback,
                                              this);
-    SL_RETURN_VAL_IF_FAILED(r, false, "_bufferQueueItf RegisterCallback failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("_bufferQueueItf RegisterCallback failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "RegisterCallback")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     if (__silenceData.empty())
     {
@@ -170,12 +237,33 @@ bool PcmAudioService::init(AudioMixerController* controller, int numChannels, in
     }
 
     r = (*_bufferQueueItf)->Enqueue(_bufferQueueItf, __silenceData.data(), __silenceData.size());
-    SL_RETURN_VAL_IF_FAILED(r, false, "_bufferQueueItf Enqueue failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("_bufferQueueItf Enqueue failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "Enqueue_silence")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_PLAYING);
-    SL_RETURN_VAL_IF_FAILED(r, false, "SetPlayState failed");
+    if (r != SL_RESULT_SUCCESS)
+    {
+        ALOGE("SetPlayState failed");
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_fail",
+                   AUDIO_KV("step", "SetPlayState_PLAYING")
+                   .add("result", static_cast<long>(r)));
+        return false;
+    }
 
     _isInitialised = true;
+
+    AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "init_ok",
+               AUDIO_KV("playObj", static_cast<const void*>(_playObj))
+               .add("playItf", static_cast<const void*>(_playItf))
+               .add("bufferQueueItf", static_cast<const void*>(_bufferQueueItf))
+               .add("silenceSize", static_cast<int>(__silenceData.size())));
+
     return true;
 }
 
@@ -183,8 +271,15 @@ void PcmAudioService::pause()
 {
     if (_isInitialised)
     {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "pause",
+                   AUDIO_KV("this", static_cast<const void*>(this)));
         SLresult r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_PAUSED);
         SL_RETURN_IF_FAILED(r, "PcmAudioService::pause failed");
+    }
+    else
+    {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "pause_skip_not_init",
+                   AUDIO_KV("this", static_cast<const void*>(this)));
     }
 }
 
@@ -192,8 +287,15 @@ void PcmAudioService::resume()
 {
     if (_isInitialised)
     {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "resume",
+                   AUDIO_KV("this", static_cast<const void*>(this)));
         SLresult r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_PLAYING);
         SL_RETURN_IF_FAILED(r, "PcmAudioService::resume failed");
+    }
+    else
+    {
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "PcmAudioService", "resume_skip_not_init",
+                   AUDIO_KV("this", static_cast<const void*>(this)));
     }
 }
 

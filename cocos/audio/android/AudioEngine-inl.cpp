@@ -53,6 +53,7 @@
 #include "audio/android/AudioPlayerProvider.h"
 #include "audio/android/cutils/log.h"
 #include "audio/android/UrlAudioPlayer.h"
+#include "audio/android/AudioDiagLog.h"
 
 using namespace cocos2d;
 
@@ -123,12 +124,18 @@ AudioEngineImpl::AudioEngineImpl()
     , _audioIDIndex(0)
     , _lazyInitLoop(true)
 {
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "ctor",
+               AUDIO_KV("this", static_cast<const void*>(this)));
     __callerThreadUtils.setCallerThreadId(std::this_thread::get_id());
     __impl = this;
 }
 
 AudioEngineImpl::~AudioEngineImpl()
 {
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "dtor_begin",
+               AUDIO_KV("this", static_cast<const void*>(this))
+               .add("activePlayers", static_cast<int>(_audioPlayers.size()))
+               .add("resumeQueue", static_cast<int>(_urlAudioPlayersNeedResume.size())));
     if (_audioPlayerProvider != nullptr)
     {
         delete _audioPlayerProvider;
@@ -155,6 +162,8 @@ AudioEngineImpl::~AudioEngineImpl()
     }
 
     __impl = nullptr;
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "dtor_end",
+               AUDIO_KV("this", static_cast<const void*>(this)));
 }
 
 bool AudioEngineImpl::init()
@@ -163,26 +172,43 @@ bool AudioEngineImpl::init()
     do{
 
         // create engine
+        AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioEngineImpl", "slCreateEngine",
+                   AUDIO_KV("step", "create_engine"));
         auto result = slCreateEngine(&_engineObject, 0, nullptr, 0, nullptr, nullptr);
-        if(SL_RESULT_SUCCESS != result){ ERRORLOG("create opensl engine fail"); break; }
+        if(SL_RESULT_SUCCESS != result){ ERRORLOG("create opensl engine fail");
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioEngineImpl", "slCreateEngine_fail",
+                       AUDIO_KV("result", static_cast<long>(result)));
+            break; }
 
         // realize the engine
         result = (*_engineObject)->Realize(_engineObject, SL_BOOLEAN_FALSE);
-        if(SL_RESULT_SUCCESS != result){ ERRORLOG("realize the engine fail"); break; }
+        if(SL_RESULT_SUCCESS != result){ ERRORLOG("realize the engine fail");
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioEngineImpl", "realize_engine_fail",
+                       AUDIO_KV("result", static_cast<long>(result)));
+            break; }
 
         // get the engine interface, which is needed in order to create other objects
         result = (*_engineObject)->GetInterface(_engineObject, SL_IID_ENGINE, &_engineEngine);
-        if(SL_RESULT_SUCCESS != result){ ERRORLOG("get the engine interface fail"); break; }
+        if(SL_RESULT_SUCCESS != result){ ERRORLOG("get the engine interface fail");
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioEngineImpl", "get_engine_iface_fail",
+                       AUDIO_KV("result", static_cast<long>(result)));
+            break; }
 
         // create output mix
         const SLInterfaceID outputMixIIDs[] = {};
         const SLboolean outputMixReqs[] = {};
         result = (*_engineEngine)->CreateOutputMix(_engineEngine, &_outputMixObject, 0, outputMixIIDs, outputMixReqs);           
-        if(SL_RESULT_SUCCESS != result){ ERRORLOG("create output mix fail"); break; }
+        if(SL_RESULT_SUCCESS != result){ ERRORLOG("create output mix fail");
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioEngineImpl", "create_output_mix_fail",
+                       AUDIO_KV("result", static_cast<long>(result)));
+            break; }
 
         // realize the output mix
         result = (*_outputMixObject)->Realize(_outputMixObject, SL_BOOLEAN_FALSE);
-        if(SL_RESULT_SUCCESS != result){ ERRORLOG("realize the output mix fail"); break; }
+        if(SL_RESULT_SUCCESS != result){ ERRORLOG("realize the output mix fail");
+            AUDIO_DIAG(CATEGORY_OPENSLES, -1, "AudioEngineImpl", "realize_output_mix_fail",
+                       AUDIO_KV("result", static_cast<long>(result)));
+            break; }
 
         _audioPlayerProvider = new AudioPlayerProvider(_engineEngine, _outputMixObject, getDeviceSampleRate(), getDeviceAudioBufferSizeInFrames(), fdGetter, &__callerThreadUtils);
 
@@ -190,14 +216,22 @@ bool AudioEngineImpl::init()
 
         _onResumeListener = Director::getInstance()->getEventDispatcher()->addCustomEventListener(EVENT_COME_TO_FOREGROUND, CC_CALLBACK_1(AudioEngineImpl::onEnterForeground, this));
 
+        AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "init_ok",
+                   AUDIO_KV("deviceSampleRate", getDeviceSampleRate())
+                   .add("bufferSizeInFrames", getDeviceAudioBufferSizeInFrames()));
         ret = true;
     }while (false);
 
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "init_end",
+               AUDIO_KV("success", ret));
     return ret;
 }
 
 void AudioEngineImpl::onEnterBackground(EventCustom* event)
 {
+    AUDIO_DIAG(CATEGORY_FOCUS, -1, "AudioEngineImpl", "enter_background",
+               AUDIO_KV("players", static_cast<int>(_audioPlayers.size()))
+               .add("resumeQueueBefore", static_cast<int>(_urlAudioPlayersNeedResume.size())));
     // _audioPlayerProvider->pause() pauses AudioMixer and PcmAudioService,
     // but UrlAudioPlayers could not be paused.
     if (_audioPlayerProvider != nullptr)
@@ -213,13 +247,19 @@ void AudioEngineImpl::onEnterBackground(EventCustom* event)
             && player->getState() == IAudioPlayer::State::PLAYING)
         {
             _urlAudioPlayersNeedResume.emplace(e.first, player);
+            AUDIO_DIAG(CATEGORY_FOCUS, e.first, "AudioEngineImpl", "url_player_pause_for_background",
+                       AUDIO_KV("url", player->getUrl().c_str()));
             player->pause();
         }
     }
+    AUDIO_DIAG(CATEGORY_FOCUS, -1, "AudioEngineImpl", "enter_background_done",
+               AUDIO_KV("resumeQueueAfter", static_cast<int>(_urlAudioPlayersNeedResume.size())));
 }
 
 void AudioEngineImpl::onEnterForeground(EventCustom* event)
 {
+    AUDIO_DIAG(CATEGORY_FOCUS, -1, "AudioEngineImpl", "enter_foreground",
+               AUDIO_KV("resumeQueueBefore", static_cast<int>(_urlAudioPlayersNeedResume.size())));
     // _audioPlayerProvider->resume() resumes AudioMixer and PcmAudioService,
     // but UrlAudioPlayers could not be resumed.
     if (_audioPlayerProvider != nullptr)
@@ -230,6 +270,8 @@ void AudioEngineImpl::onEnterForeground(EventCustom* event)
     // resume UrlAudioPlayers
     for (auto&& iter : _urlAudioPlayersNeedResume)
     {
+        AUDIO_DIAG(CATEGORY_FOCUS, iter.first, "AudioEngineImpl", "url_player_resume_from_background",
+                   AUDIO_KV("url", iter.second->getUrl().c_str()));
         iter.second->resume();
     }
     _urlAudioPlayersNeedResume.clear();
@@ -237,6 +279,9 @@ void AudioEngineImpl::onEnterForeground(EventCustom* event)
 
 void AudioEngineImpl::setAudioFocusForAllPlayers(bool isFocus)
 {
+    AUDIO_DIAG(CATEGORY_FOCUS, -1, "AudioEngineImpl", "set_audio_focus_for_all",
+               AUDIO_KV("isFocus", isFocus)
+               .add("players", static_cast<int>(_audioPlayers.size())));
     for (const auto& e : _audioPlayers)
     {
         e.second->setAudioFocus(isFocus);
@@ -251,7 +296,12 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
     do 
     {
         if (_engineEngine == nullptr || _audioPlayerProvider == nullptr)
+        {
+            AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "play2d_abort",
+                       AUDIO_KV("reason", "engine_not_ready")
+                       .add("path", filePath.c_str()));
             break;
+        }
 
         auto fullPath = FileUtils::getInstance()->fullPathForFilename(filePath);
 
@@ -263,7 +313,14 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
             player->setId(audioId);
             _audioPlayers.insert(std::make_pair(audioId, player));
 
-            player->setPlayEventCallback([this, player, filePath](IAudioPlayer::State state){
+            AUDIO_DIAG(CATEGORY_ENGINE, audioId, "AudioEngineImpl", "play2d",
+                       AUDIO_KV("path", fullPath.c_str())
+                       .add("loop", loop)
+                       .add("volume", volume)
+                       .add("player", static_cast<const void*>(player))
+                       .add("playersCount", static_cast<int>(_audioPlayers.size())));
+
+            player->setPlayEventCallback([this, player, filePath, audioId](IAudioPlayer::State state){
 
                 if (state != IAudioPlayer::State::OVER && state != IAudioPlayer::State::STOPPED)
                 {
@@ -274,6 +331,12 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
                 int id = player->getId();
 
                 ALOGV("Removing player id=%d, state:%d", id, (int)state);
+                AUDIO_DIAG(CATEGORY_THREAD, id, "AudioEngineImpl", "play_event_callback",
+                           AUDIO_KV("state", static_cast<int>(state))
+                           .add("path", filePath.c_str())
+                           .add("player", static_cast<const void*>(player))
+                           .add("inPlayersMap", static_cast<bool>(_audioPlayers.find(id) != _audioPlayers.end()))
+                           .add("inResumeMap", static_cast<bool>(_urlAudioPlayersNeedResume.find(id) != _urlAudioPlayersNeedResume.end())));
 
                 AudioEngine::remove(id);
                 if (_audioPlayers.find(id) != _audioPlayers.end())
@@ -290,6 +353,8 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
                 {
                     if (state == IAudioPlayer::State::OVER)
                     {
+                        AUDIO_DIAG(CATEGORY_ENGINE, id, "AudioEngineImpl", "fire_finish_callback",
+                                   AUDIO_KV("path", filePath.c_str()));
                         iter->second(id, filePath);
                     }
                     _callbackMap.erase(iter);
@@ -304,6 +369,9 @@ int AudioEngineImpl::play2d(const std::string &filePath ,bool loop ,float volume
         else
         {
             ALOGE("Oops, player is null ...");
+            AUDIO_DIAG(CATEGORY_ENGINE, audioId, "AudioEngineImpl", "play2d_fail",
+                       AUDIO_KV("reason", "player_null")
+                       .add("path", fullPath.c_str()));
             return AudioEngine::INVALID_AUDIO_ID;
         }
 
@@ -340,6 +408,8 @@ void AudioEngineImpl::pause(int audioID)
     if (iter != _audioPlayers.end())
     {
         auto player = iter->second;
+        AUDIO_DIAG(CATEGORY_ENGINE, audioID, "AudioEngineImpl", "pause",
+                   AUDIO_KV("path", player->getUrl().c_str()));
         player->pause();
     }
 }
@@ -350,6 +420,8 @@ void AudioEngineImpl::resume(int audioID)
     if (iter != _audioPlayers.end())
     {
         auto player = iter->second;
+        AUDIO_DIAG(CATEGORY_ENGINE, audioID, "AudioEngineImpl", "resume",
+                   AUDIO_KV("path", player->getUrl().c_str()));
         player->resume();
     }
 }
@@ -360,6 +432,8 @@ void AudioEngineImpl::stop(int audioID)
     if (iter != _audioPlayers.end())
     {
         auto player = iter->second;
+        AUDIO_DIAG(CATEGORY_ENGINE, audioID, "AudioEngineImpl", "stop",
+                   AUDIO_KV("path", player->getUrl().c_str()));
         player->stop();
     }
 }
@@ -368,8 +442,13 @@ void AudioEngineImpl::stopAll()
 {
     if (_audioPlayers.empty())
     {
+        AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "stopAll_skip",
+                   AUDIO_KV("reason", "no_active_players"));
         return;
     }
+
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "stopAll_begin",
+               AUDIO_KV("players", static_cast<int>(_audioPlayers.size())));
 
     // Create a temporary vector for storing all players since
     // p->stop() will trigger _audioPlayers.erase, 
@@ -384,8 +463,14 @@ void AudioEngineImpl::stopAll()
 
     for (auto p : players)
     {
+        AUDIO_DIAG(CATEGORY_ENGINE, p->getId(), "AudioEngineImpl", "stopAll_one",
+                   AUDIO_KV("path", p->getUrl().c_str())
+                   .add("player", static_cast<const void*>(p)));
         p->stop();
     }
+
+    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioEngineImpl", "stopAll_end",
+               AUDIO_KV("remaining", static_cast<int>(_audioPlayers.size())));
 }
 
 float AudioEngineImpl::getDuration(int audioID)
@@ -451,6 +536,8 @@ void AudioEngineImpl::uncache(const std::string& filePath)
 {
     if (_audioPlayerProvider != nullptr)
     {
+        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioEngineImpl", "uncache",
+                   AUDIO_KV("path", filePath.c_str()));
         std::string fullPath = FileUtils::getInstance()->fullPathForFilename(filePath);
         _audioPlayerProvider->clearPcmCache(fullPath);
     }
@@ -460,6 +547,8 @@ void AudioEngineImpl::uncacheAll()
 {
     if (_audioPlayerProvider != nullptr)
     {
+        AUDIO_DIAG(CATEGORY_RESOURCE, -1, "AudioEngineImpl", "uncacheAll",
+                   AUDIO_KV("players", static_cast<int>(_audioPlayers.size())));
         _audioPlayerProvider->clearAllPcmCaches();
     }
 }
@@ -483,10 +572,14 @@ void cocos_audioengine_focus_change(int focusChange)
 
     if (__currentAudioFocus == AUDIOFOCUS_GAIN)
     {
+        AUDIO_DIAG(CATEGORY_FOCUS, -1, "AudioEngineImpl", "focus_gain",
+                   AUDIO_KV("focusChange", focusChange));
         __impl->setAudioFocusForAllPlayers(true);
     }
     else
     {
+        AUDIO_DIAG(CATEGORY_FOCUS, -1, "AudioEngineImpl", "focus_lost",
+                   AUDIO_KV("focusChange", focusChange));
         __impl->setAudioFocusForAllPlayers(false);
     }
 }

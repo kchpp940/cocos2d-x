@@ -31,8 +31,19 @@ if(WINDOWS)
 
 elseif(ANDROID)
 
+    # Audio diagnostic tracing: set `CC_AUDIO_DIAG=1` at build time to
+    # enable the structured audio trace (see AudioDiagLog.h).
+    # Defaults to OFF to avoid extra overhead in production builds;
+    # enable it via CMake -DCC_AUDIO_DIAG=ON or Gradle externalNativeBuild.
+    # At runtime categories can be narrowed with `AudioDiag::setCategories()`.
+    option(CC_AUDIO_DIAG "Enable Android audio backend diagnostic tracing" OFF)
+    if(CC_AUDIO_DIAG)
+        add_definitions(-DCC_AUDIO_DIAG=1)
+    endif()
+
     set(COCOS_AUDIO_PLATFORM_HEADER
         audio/android/PcmAudioService.h
+        audio/android/AudioDiagLog.h
         audio/android/AudioBufferProvider.h
         audio/android/IAudioPlayer.h
         audio/android/AudioResampler.h

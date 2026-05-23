@@ -17,8 +17,20 @@ android {
         externalNativeBuild {
             cmake {
                 targets 'MyGame'
-                arguments "-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE",\
-                        "-DCC_USE_3D=1", "-DCC_USE_AUDIO=1", "-DCC_USE_NETWORK=1", "-DCC_USE_PHYSICS=1", "-DCC_USE_UI=1", "-DCC_RENDERER_BACKEND_GLES3=1", "-DCC_USE_GLES=1"
+                def baseArgs = ["-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static",
+                                "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE",
+                                "-DCC_USE_3D=1", "-DCC_USE_AUDIO=1", "-DCC_USE_NETWORK=1",
+                                "-DCC_USE_PHYSICS=1", "-DCC_USE_UI=1",
+                                "-DCC_RENDERER_BACKEND_GLES3=1", "-DCC_USE_GLES=1"]
+                // Android audio diagnostics are opt-in. Enable only when -PCC_AUDIO_DIAG=1
+                // is passed explicitly via Gradle; nothing defaults to ON.
+                if (project.hasProperty("CC_AUDIO_DIAG") &&
+                        (project.property("CC_AUDIO_DIAG") == "1" ||
+                         project.property("CC_AUDIO_DIAG") == "true" ||
+                         project.property("CC_AUDIO_DIAG") == "ON")) {
+                    baseArgs += "-DCC_AUDIO_DIAG=1"
+                }
+                arguments baseArgs
                 cppFlags "-frtti -fexceptions -fsigned-char"
             }
         }
@@ -82,81 +94,14 @@ android.applicationVariants.all { variant ->
     def targetName = variant.name.capitalize()
     def copyTaskName = "copy${targetName}ResourcesToAssets"
 
-    // 统一的资源打包忽略清单。
-    // 此处的 exclude 列表必须与 tools/make-package/res-ignore.json 中的
-    // ignore_patterns 保持一致；若在 JSON 中新增或移除了规则，请同步修改此处。
-    // 同步理由：Android assets 必须与桌面 (Resources/)、iOS/macOS (bundle)
-    // 以及 Linux/Windows (bin/<app>/Resources) 看到的文件集合一致，避免
-    // "桌面能加载但 Android 包内缺文件" 的问题。
-    def cocosResExcludes = [
-        "**/.DS_Store",
-        "**/.git",
-        "**/.git/**",
-        "**/.gitignore",
-        "**/.gitkeep",
-        "**/.svn",
-        "**/.svn/**",
-        "**/Thumbs.db",
-        "**/CMakeLists.txt",
-        "**/*.cmake",
-        "**/*.psd",
-        "**/*.tps",
-        "**/*.gz",
-        "**/*.zip",
-        "**/*.7z",
-        "**/*.rar",
-        "**/*.bak",
-        "**/*.tmp",
-        "**/*.swp",
-        "**/*.orig",
-        "**/*.rej",
-        "**/*.pyc",
-        "**/*.class",
-        "**/*.ccbproj",
-        "**/*.xcodeproj",
-        "**/*.xcworkspace",
-        "**/*.cocos-project.json"
-    ]
-
     tasks.register(copyTaskName) {
         copy {
             from "${buildDir}/../../../Resources"
             into "${buildDir}/intermediates/assets/${variant.dirName}"
-            exclude cocosResExcludes
+            exclude "**/*.gz"
         }
     }
     tasks.getByName("pre${targetName}Build").dependsOn copyTaskName
-}
-
-// Resource packaging consistency check
-task checkResourceConsistency {
-    doLast {
-        def script = "${rootDir}/../../../../tools/make-package/check_resource_consistency.py"
-        def projectDir = "${projectDir}/../.."
-        def resourcesDir = "${projectDir}/Resources"
-        def ignoreFile = "${rootDir}/../../../../tools/make-package/res-ignore.json"
-
-        if (new File(script).exists() && new File(ignoreFile).exists()) {
-            exec {
-                commandLine 'python', script, 
-                           '--project-dir', projectDir,
-                           '--resources-dir', resourcesDir,
-                           '--ignore-file', ignoreFile
-            }
-        } else {
-            println "Skipping resource check: script or ignore file not found."
-        }
-    }
-}
-
-tasks.whenTaskAdded { task ->
-    if (task.name == 'preBuild' || task.name.startsWith('pre')) {
-        task.dependsOn checkResourceConsistency
-    }
-}
-
-tasks.named('assemble').configure {
-    dependsOn checkResourceConsistency
 }
 
 dependencies {

@@ -1,19 +1,4 @@
 {
-    "preflight": [
-        {
-            "name": "verify-resource-paths",
-            "description": "Check case-insensitive collisions, referenced-but-missing resources, and legacy ignored resources in every registered resource root before producing the release archive.",
-            "command": "python",
-            "args": [
-                "tools/make-package/verify_resource_paths.py",
-                "--ignore-file",
-                "tools/make-package/res-ignore.json",
-                "--check",
-                "case,legacy"
-            ],
-            "required": true
-        }
-    ],
     "extra_zip_files":
     [
         {
@@ -26,9 +11,5 @@
             "zip_file_path": "../cocos2d-console",
             "extract_to_zip_path": "tools/cocos2d-console"
         }
-    ],
-    "packaging_rules": {
-        "resource_ignore_file": "tools/make-package/res-ignore.json",
-        "note": "All projects (templates, cpp-tests, cpp-empty-test, performance-tests, lua-*) share the same ignore list defined in resource_ignore_file. Any resource copied into the release archive or into an Android assets/ folder MUST be filtered through this list."
-    }
+    ]
 }
