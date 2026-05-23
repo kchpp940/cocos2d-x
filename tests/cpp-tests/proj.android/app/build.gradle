@@ -15,18 +15,7 @@ android {
         externalNativeBuild {
             cmake {
                 targets 'cpp_tests'
-                def baseArgs = ["-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static",
-                                "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE"]
-                // Enable Android audio diagnostics only when -PCC_AUDIO_DIAG=1 is passed
-                // explicitly via Gradle (e.g. `./gradlew assembleDebug -PCC_AUDIO_DIAG=1`).
-                // No project defaults to ON — templates and consumer projects stay clean.
-                if (project.hasProperty("CC_AUDIO_DIAG") &&
-                        (project.property("CC_AUDIO_DIAG") == "1" ||
-                         project.property("CC_AUDIO_DIAG") == "true" ||
-                         project.property("CC_AUDIO_DIAG") == "ON")) {
-                    baseArgs += "-DCC_AUDIO_DIAG=1"
-                }
-                arguments baseArgs
+                arguments "-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE"
                 cppFlags "-frtti -fexceptions -fsigned-char"
             }
         }

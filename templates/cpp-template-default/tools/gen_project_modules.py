@@ -175,6 +175,9 @@ def render_modules_config_h(project, resolved):
         desc = v.get("description", "")
         lines.append("#define {} {}  // {}".format(v["define"], flag, desc))
     backend = project.get("renderer_backend", "gles3")
+    lines.append("#define CC_RENDERER_BACKEND_{} 1".format(backend.upper()))
+    if backend.startswith("gles"):
+        lines.append("#define CC_USE_GLES 1")
     lines.append("// Renderer backend: {}".format(backend))
     lines.append("")
     lines.append("#endif /* __MODULES_CONFIG_H__ */")
@@ -849,11 +852,21 @@ def generate_all(project_root):
     java_rel = os.path.join("proj.android", "app", "src", *parts[:-1], parts[-1] + ".java")
     java_path = os.path.join(project_root, java_rel)
     
-    # Ensure the target directory exists so we don't fall back to the hardcoded path
     os.makedirs(os.path.dirname(java_path), exist_ok=True)
     
     if _looks_generated(java_path):
         write_file(java_path, render_app_activity(project, resolved))
+        # 删除旧包路径的 AppActivity.java（如果与新路径不同）
+        old_paths = [
+            os.path.join(project_root, "proj.android", "app", "src", "org", "cocos2dx", "cpp", "AppActivity.java"),
+            os.path.join(project_root, "proj.android", "app", "src", "org", "cocos2dx", "hellocpp", "AppActivity.java"),
+        ]
+        for old_path in old_paths:
+            if os.path.exists(old_path) and os.path.abspath(old_path) != os.path.abspath(java_path):
+                if _looks_generated(old_path):
+                    os.remove(old_path)
+                    old_rel = os.path.relpath(old_path, project_root)
+                    print(f"  [cleanup] removed old AppActivity.java: {old_rel}")
     else:
         print("  [skip] AppActivity.java is hand-written")
 
@@ -865,8 +878,24 @@ def main():
         required=True,
         help="项目根目录（需包含 modules.json）",
     )
+    ap.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="跳过生成后的自检步骤（默认会自动运行 validate_project.py）",
+    )
     args = ap.parse_args()
     generate_all(args.project)
+
+    if not args.no_validate:
+        validate_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "validate_project.py")
+        if os.path.exists(validate_path):
+            import subprocess
+            print("\n" + "=" * 70)
+            print("[gen_project_modules] 运行项目自检...")
+            print("=" * 70)
+            subprocess.run([sys.executable, validate_path, "--project", args.project])
+        else:
+            print("[WARN] validate_project.py not found at {}".format(validate_path))
 
 
 if __name__ == "__main__":

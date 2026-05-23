@@ -60,9 +60,6 @@ public:
     inline void setName(int name) { _name = name; };
     inline int getName() const { return _name; };
 
-    inline void setAudioId(int audioId) { _audioId = audioId; };
-    inline int getAudioId() const { return _audioId; };
-
     void setVolume(float volume);
     float getVolume() const;
 
@@ -103,7 +100,6 @@ private:
     bool _isLoop;
     bool _isInitialized;
     bool _isAudioFocus;
-    int _audioId;
 
     friend class AudioMixerController;
 };

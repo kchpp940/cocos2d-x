@@ -27,7 +27,6 @@ THE SOFTWARE.
 
 #include "audio/android/UrlAudioPlayer.h"
 #include "audio/android/ICallerThreadUtils.h"
-#include "audio/android/AudioDiagLog.h"
 
 #include <math.h>
 #include <algorithm> // for std::find
@@ -48,20 +47,12 @@ public:
     static void playEventCallback(SLPlayItf caller, void *context, SLuint32 playEvent)
     {
         UrlAudioPlayer *thiz = (UrlAudioPlayer *) context;
-        AUDIO_DIAG(CATEGORY_THREAD, thiz ? thiz->getId() : -1, "UrlAudioPlayer", "sl_play_event_callback",
-                   AUDIO_KV("playEvent", static_cast<unsigned>(playEvent))
-                   .add("player", static_cast<const void*>(thiz)));
         // We must use a mutex for the whole block of the following function invocation.
         std::lock_guard<std::mutex> lk(__playerContainerMutex);
         auto iter = std::find(__playerContainer.begin(), __playerContainer.end(), thiz);
         if (iter != __playerContainer.end())
         {
             thiz->playEventCallback(caller, playEvent);
-        }
-        else
-        {
-            AUDIO_DIAG(CATEGORY_THREAD, thiz ? thiz->getId() : -1, "UrlAudioPlayer", "sl_play_event_callback_ignored",
-                       AUDIO_KV("reason", "player_not_in_container"));
         }
     }
 };
@@ -80,11 +71,6 @@ UrlAudioPlayer::UrlAudioPlayer(SLEngineItf engineItf, SLObjectItf outputMixObjec
     __playerContainerMutex.lock();
     __playerContainer.push_back(this);
     ALOGV("Current UrlAudioPlayer instance count: %d", (int)__playerContainer.size());
-    AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "ctor",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("engineItf", static_cast<const void*>(engineItf))
-               .add("outputMixObj", static_cast<const void*>(outputMixObject))
-               .add("containerSize", static_cast<int>(__playerContainer.size())));
     __playerContainerMutex.unlock();
 
     _callerThreadId = callerThreadUtils->getCallerThreadId();
@@ -93,11 +79,6 @@ UrlAudioPlayer::UrlAudioPlayer(SLEngineItf engineItf, SLObjectItf outputMixObjec
 UrlAudioPlayer::~UrlAudioPlayer()
 {
     ALOGV("~UrlAudioPlayer(): %p", this);
-    AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "dtor",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("url", _url.c_str())
-               .add("state", static_cast<int>(_state))
-               .add("isDestroyed", *_isDestroyed));
 
     __playerContainerMutex.lock();
 
@@ -117,19 +98,11 @@ void UrlAudioPlayer::playEventCallback(SLPlayItf caller, SLuint32 playEvent)
     {
         std::shared_ptr<bool> isDestroyed = _isDestroyed;
 
-        AUDIO_DIAG(CATEGORY_THREAD, _id, "UrlAudioPlayer", "head_at_end",
-                   AUDIO_KV("this", static_cast<const void*>(this))
-                   .add("state", static_cast<int>(_state))
-                   .add("isLoop", _isLoop)
-                   .add("sameAsCaller", static_cast<bool>(_callerThreadId == std::this_thread::get_id())));
-
         auto func = [this, isDestroyed](){
             // If it was destroyed, just return.
             if (*isDestroyed)
             {
                 ALOGV("The UrlAudioPlayer (%p) was destroyed!", this);
-                AUDIO_DIAG(CATEGORY_THREAD, _id, "UrlAudioPlayer", "head_at_end_skip_destroyed",
-                           AUDIO_KV("this", static_cast<const void*>(this)));
                 return;
             }
 
@@ -138,24 +111,17 @@ void UrlAudioPlayer::playEventCallback(SLPlayItf caller, SLuint32 playEvent)
 
             if (_state == State::STOPPED)
             {
-                AUDIO_DIAG(CATEGORY_THREAD, _id, "UrlAudioPlayer", "head_at_end_skip_stopped",
-                           AUDIO_KV("this", static_cast<const void*>(this)));
                 return;
             }
 
             //fix issue#8965:AudioEngine can't looping audio on Android 2.3.x
             if (isLoop())
             {
-                AUDIO_DIAG(CATEGORY_THREAD, _id, "UrlAudioPlayer", "head_at_end_loop_restart",
-                           AUDIO_KV("this", static_cast<const void*>(this)));
                 play();
             }
             else
             {
                 setState(State::OVER);
-                AUDIO_DIAG(CATEGORY_THREAD, _id, "UrlAudioPlayer", "head_at_end_fire_OVER",
-                           AUDIO_KV("this", static_cast<const void*>(this))
-                           .add("hasCallback", static_cast<bool>(_playEventCallback != nullptr)));
                 if (_playEventCallback != nullptr)
                 {
                     _playEventCallback(State::OVER);
@@ -186,27 +152,14 @@ void UrlAudioPlayer::setPlayEventCallback(const PlayEventCallback &playEventCall
 void UrlAudioPlayer::stop()
 {
     ALOGV("UrlAudioPlayer::stop (%p, %d)", this, getId());
-    AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "stop",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("url", _url.c_str())
-               .add("state", static_cast<int>(_state))
-               .add("isDestroyed", *_isDestroyed));
     SLresult r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_STOPPED);
-    if (r != SL_RESULT_SUCCESS)
-    {
-        ALOGE("UrlAudioPlayer::stop failed, result=%d", (int)r);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "sl_set_play_state_fail",
-                   AUDIO_KV("op", "SetPlayState_STOPPED")
-                   .add("result", static_cast<long>(r)));
-    }
+    SL_RETURN_IF_FAILED(r, "UrlAudioPlayer::stop failed");
 
     if (_state == State::PLAYING || _state == State::PAUSED)
     {
         setLoop(false);
         setState(State::STOPPED);
 
-        AUDIO_DIAG(CATEGORY_THREAD, _id, "UrlAudioPlayer", "stop_fire_STOPPED",
-                   AUDIO_KV("hasCallback", static_cast<bool>(_playEventCallback != nullptr)));
         if (_playEventCallback != nullptr)
         {
             _playEventCallback(State::STOPPED);
@@ -218,8 +171,6 @@ void UrlAudioPlayer::stop()
     else
     {
         ALOGW("UrlAudioPlayer (%p, state:%d) isn't playing or paused, could not invoke stop!", this, static_cast<int>(_state));
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "stop_ignored",
-                   AUDIO_KV("state", static_cast<int>(_state)));
     }
 }
 
@@ -228,23 +179,12 @@ void UrlAudioPlayer::pause()
     if (_state == State::PLAYING)
     {
         SLresult r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_PAUSED);
-        if (r != SL_RESULT_SUCCESS)
-        {
-            ALOGE("UrlAudioPlayer::pause failed, result=%d", (int)r);
-            AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "sl_set_play_state_fail",
-                       AUDIO_KV("op", "SetPlayState_PAUSED")
-                       .add("result", static_cast<long>(r)));
-        }
+        SL_RETURN_IF_FAILED(r, "UrlAudioPlayer::pause failed");
         setState(State::PAUSED);
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "pause",
-                   AUDIO_KV("this", static_cast<const void*>(this))
-                   .add("url", _url.c_str()));
     }
     else
     {
         ALOGW("UrlAudioPlayer (%p, state:%d) isn't playing, could not invoke pause!", this, static_cast<int>(_state));
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "pause_ignored",
-                   AUDIO_KV("state", static_cast<int>(_state)));
     }
 }
 
@@ -253,23 +193,12 @@ void UrlAudioPlayer::resume()
     if (_state == State::PAUSED)
     {
         SLresult r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_PLAYING);
-        if (r != SL_RESULT_SUCCESS)
-        {
-            ALOGE("UrlAudioPlayer::resume failed, result=%d", (int)r);
-            AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "sl_set_play_state_fail",
-                       AUDIO_KV("op", "SetPlayState_PLAYING")
-                       .add("result", static_cast<long>(r)));
-        }
+        SL_RETURN_IF_FAILED(r, "UrlAudioPlayer::resume failed");
         setState(State::PLAYING);
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "resume",
-                   AUDIO_KV("this", static_cast<const void*>(this))
-                   .add("url", _url.c_str()));
     }
     else
     {
         ALOGW("UrlAudioPlayer (%p, state:%d) isn't paused, could not invoke resume!", this, static_cast<int>(_state));
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "resume_ignored",
-                   AUDIO_KV("state", static_cast<int>(_state)));
     }
 }
 
@@ -278,25 +207,12 @@ void UrlAudioPlayer::play()
     if (_state == State::INITIALIZED || _state == State::PAUSED)
     {
         SLresult r = (*_playItf)->SetPlayState(_playItf, SL_PLAYSTATE_PLAYING);
-        if (r != SL_RESULT_SUCCESS)
-        {
-            ALOGE("UrlAudioPlayer::play failed, result=%d", (int)r);
-            AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "sl_set_play_state_fail",
-                       AUDIO_KV("op", "SetPlayState_PLAYING")
-                       .add("result", static_cast<long>(r)));
-        }
+        SL_RETURN_IF_FAILED(r, "UrlAudioPlayer::play failed");
         setState(State::PLAYING);
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "play",
-                   AUDIO_KV("this", static_cast<const void*>(this))
-                   .add("url", _url.c_str())
-                   .add("isLoop", _isLoop)
-                   .add("volume", _volume));
     }
     else
     {
         ALOGW("UrlAudioPlayer (%p, state:%d) isn't paused or initialized, could not invoke play!", this, static_cast<int>(_state));
-        AUDIO_DIAG(CATEGORY_PLAYER, _id, "UrlAudioPlayer", "play_ignored",
-                   AUDIO_KV("state", static_cast<int>(_state)));
     }
 }
 
@@ -389,22 +305,11 @@ bool UrlAudioPlayer::prepare(const std::string &url, SLuint32 locatorType, std::
     else
     {
         ALOGE("Oops, invalid locatorType: %d", (int)locatorType);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "prepare_abort",
-                   AUDIO_KV("reason", "invalid_locator_type")
-                   .add("locatorType", static_cast<unsigned>(locatorType))
-                   .add("url", url.c_str()));
         return false;
     }
 
     ALOGV("UrlAudioPlayer::prepare: %s, %s, %d, %d, %d", _url.c_str(), locatorTypeStr, _assetFd->getFd(), start,
          length);
-    AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "prepare_begin",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("url", url.c_str())
-               .add("locatorType", locatorTypeStr)
-               .add("fd", assetFd ? assetFd->getFd() : -1)
-               .add("start", start)
-               .add("length", length));
     SLDataSource audioSrc;
 
     SLDataFormat_MIME formatMime = {SL_DATAFORMAT_MIME, nullptr, SL_CONTAINERTYPE_UNSPECIFIED};
@@ -441,81 +346,34 @@ bool UrlAudioPlayer::prepare(const std::string &url, SLuint32 locatorType, std::
 
     SLresult result = (*_engineItf)->CreateAudioPlayer(_engineItf, &_playObj, &audioSrc, &audioSnk,
                                                        3, ids, req);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("CreateAudioPlayer failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "create_audio_player_fail",
-                   AUDIO_KV("result", static_cast<long>(result))
-                   .add("url", url.c_str()));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "CreateAudioPlayer failed");
 
     // realize the player
     result = (*_playObj)->Realize(_playObj, SL_BOOLEAN_FALSE);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("Realize failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "realize_fail",
-                   AUDIO_KV("result", static_cast<long>(result)));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "Realize failed");
 
     // get the play interface
     result = (*_playObj)->GetInterface(_playObj, SL_IID_PLAY, &_playItf);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("GetInterface SL_IID_PLAY failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "get_play_iface_fail",
-                   AUDIO_KV("result", static_cast<long>(result)));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "GetInterface SL_IID_PLAY failed");
 
     // get the seek interface
     result = (*_playObj)->GetInterface(_playObj, SL_IID_SEEK, &_seekItf);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("GetInterface SL_IID_SEEK failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "get_seek_iface_fail",
-                   AUDIO_KV("result", static_cast<long>(result)));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "GetInterface SL_IID_SEEK failed");
 
     // get the volume interface
     result = (*_playObj)->GetInterface(_playObj, SL_IID_VOLUME, &_volumeItf);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("GetInterface SL_IID_VOLUME failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "get_volume_iface_fail",
-                   AUDIO_KV("result", static_cast<long>(result)));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "GetInterface SL_IID_VOLUME failed");
 
     result = (*_playItf)->RegisterCallback(_playItf,
                                            SLUrlAudioPlayerCallbackProxy::playEventCallback, this);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("RegisterCallback failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "register_callback_fail",
-                   AUDIO_KV("result", static_cast<long>(result)));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "RegisterCallback failed");
 
     result = (*_playItf)->SetCallbackEventsMask(_playItf, SL_PLAYEVENT_HEADATEND);
-    if (result != SL_RESULT_SUCCESS)
-    {
-        ALOGE("SetCallbackEventsMask SL_PLAYEVENT_HEADATEND failed, result=%d", (int)result);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "set_callback_mask_fail",
-                   AUDIO_KV("result", static_cast<long>(result)));
-        return false;
-    }
+    SL_RETURN_VAL_IF_FAILED(result, false, "SetCallbackEventsMask SL_PLAYEVENT_HEADATEND failed");
 
     setState(State::INITIALIZED);
 
     setVolume(1.0f);
-
-    AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "prepare_ok",
-               AUDIO_KV("playObj", static_cast<const void*>(_playObj))
-               .add("playItf", static_cast<const void*>(_playItf)));
 
     return true;
 }
@@ -541,8 +399,6 @@ bool UrlAudioPlayer::isLoop() const
 
 void UrlAudioPlayer::stopAll()
 {
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "UrlAudioPlayer", "stopAll_begin",
-               AUDIO_KV("containerSize", static_cast<int>(__playerContainer.size())));
     // To avoid break the for loop, we need to copy a new map
     __playerContainerMutex.lock();
     auto temp = __playerContainer;
@@ -550,12 +406,8 @@ void UrlAudioPlayer::stopAll()
 
     for (auto&& player : temp)
     {
-        AUDIO_DIAG(CATEGORY_ENGINE, player ? player->getId() : -1, "UrlAudioPlayer", "stopAll_one",
-                   AUDIO_KV("player", static_cast<const void*>(player)));
         player->stop();
     }
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "UrlAudioPlayer", "stopAll_end",
-               AUDIO_KV("containerSizeAfter", static_cast<int>(__playerContainer.size())));
 }
 
 void UrlAudioPlayer::destroy()
@@ -564,14 +416,8 @@ void UrlAudioPlayer::destroy()
     {
         *_isDestroyed = true;
         ALOGV("UrlAudioPlayer::destroy() %p", this);
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "destroy",
-                   AUDIO_KV("this", static_cast<const void*>(this))
-                   .add("url", _url.c_str())
-                   .add("playObj", static_cast<const void*>(_playObj)));
         SL_DESTROY_OBJ(_playObj);
         ALOGV("UrlAudioPlayer::destroy end");
-        AUDIO_DIAG(CATEGORY_OPENSLES, _id, "UrlAudioPlayer", "destroy_done",
-                   AUDIO_KV("this", static_cast<const void*>(this)));
     }
 }
 

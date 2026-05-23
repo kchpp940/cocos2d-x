@@ -27,7 +27,6 @@ THE SOFTWARE.
 
 #include "audio/android/cutils/log.h"
 #include "audio/android/PcmBufferProvider.h"
-#include "audio/android/AudioDiagLog.h"
 
 //#define VERY_VERY_VERBOSE_LOGGING
 #ifdef VERY_VERY_VERBOSE_LOGGING
@@ -45,8 +44,7 @@ PcmBufferProvider::PcmBufferProvider()
         , _nextFrame(0)
         , _unrel(0)
 {
-    AUDIO_DIAG(CATEGORY_PLAYER, -1, "PcmBufferProvider", "ctor",
-               AUDIO_KV("this", static_cast<const void*>(this)));
+    
 }
 
 bool PcmBufferProvider::init(const void *addr, size_t frames, size_t frameSize)
@@ -56,11 +54,6 @@ bool PcmBufferProvider::init(const void *addr, size_t frames, size_t frameSize)
     _frameSize = frameSize;
     _nextFrame = 0;
     _unrel = 0;
-    AUDIO_DIAG(CATEGORY_PLAYER, -1, "PcmBufferProvider", "init",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("addr", static_cast<const void*>(addr))
-               .add("numFrames", static_cast<long>(frames))
-               .add("frameSize", static_cast<long>(frameSize)));
     return true;
 }
 
@@ -103,10 +96,6 @@ void PcmBufferProvider::releaseBuffer(Buffer *buffer) {
 }
 
 void PcmBufferProvider::reset() {
-    AUDIO_DIAG(CATEGORY_PLAYER, -1, "PcmBufferProvider", "reset",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("nextFrame", static_cast<long>(_nextFrame))
-               .add("unrel", static_cast<long>(_unrel)));
     _nextFrame = 0;
 }
 

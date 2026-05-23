@@ -17,20 +17,8 @@ android {
         externalNativeBuild {
             cmake {
                 targets 'MyGame'
-                def baseArgs = ["-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static",
-                                "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE",
-                                "-DCC_USE_3D=1", "-DCC_USE_AUDIO=1", "-DCC_USE_NETWORK=1",
-                                "-DCC_USE_PHYSICS=1", "-DCC_USE_UI=1",
-                                "-DCC_RENDERER_BACKEND_GLES3=1", "-DCC_USE_GLES=1"]
-                // Android audio diagnostics are opt-in. Enable only when -PCC_AUDIO_DIAG=1
-                // is passed explicitly via Gradle; nothing defaults to ON.
-                if (project.hasProperty("CC_AUDIO_DIAG") &&
-                        (project.property("CC_AUDIO_DIAG") == "1" ||
-                         project.property("CC_AUDIO_DIAG") == "true" ||
-                         project.property("CC_AUDIO_DIAG") == "ON")) {
-                    baseArgs += "-DCC_AUDIO_DIAG=1"
-                }
-                arguments baseArgs
+                arguments "-DCMAKE_FIND_ROOT_PATH=", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE",\
+                        "-DCC_USE_3D=1", "-DCC_USE_AUDIO=1", "-DCC_USE_NETWORK=1", "-DCC_USE_PHYSICS=1", "-DCC_USE_UI=1", "-DCC_RENDERER_BACKEND_GLES3=1", "-DCC_USE_GLES=1"
                 cppFlags "-frtti -fexceptions -fsigned-char"
             }
         }

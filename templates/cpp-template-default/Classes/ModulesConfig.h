@@ -18,6 +18,8 @@
 #define CC_USE_SPINE 0  // Spine 骨骼动画编辑器支持
 #define CC_USE_VIDEO 0  // VideoPlayer 控件。依赖 UI 模块
 #define CC_USE_WEBVIEW 0  // WebView 控件。依赖 UI 模块
+#define CC_RENDERER_BACKEND_GLES3 1
+#define CC_USE_GLES 1
 // Renderer backend: gles3
 
 #endif /* __MODULES_CONFIG_H__ */

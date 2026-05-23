@@ -43,7 +43,6 @@ Track::Track(const PcmData &pcmData)
         , _isLoop(false)
         , _isInitialized(false)
         , _isAudioFocus(true)
-        , _audioId(-1)
 {
     init(_pcmData.pcmBuffer->data(), _pcmData.numFrames, _pcmData.bitsPerSample / 8 * _pcmData.numChannels);
 }

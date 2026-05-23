@@ -29,7 +29,6 @@ THE SOFTWARE.
 #include "audio/android/AudioMixer.h"
 #include "audio/android/Track.h"
 #include "audio/android/OpenSLHelper.h"
-#include "audio/android/AudioDiagLog.h"
 
 #include <stdlib.h>
 #include <algorithm>
@@ -51,21 +50,10 @@ AudioMixerController::AudioMixerController(int bufferSizeInFrames, int sampleRat
     // Therefore, for a workaround, we uses memalign here.
     _mixingBuffer.buf = memalign(32, _mixingBuffer.size);
     memset(_mixingBuffer.buf, 0, _mixingBuffer.size);
-
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "ctor",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("bufferSizeInFrames", bufferSizeInFrames)
-               .add("sampleRate", sampleRate)
-               .add("channelCount", channelCount)
-               .add("mixBufSize", static_cast<long>(_mixingBuffer.size)));
 }
 
 AudioMixerController::~AudioMixerController()
 {
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "dtor",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("activeTracks", static_cast<int>(_activeTracks.size()))
-               .add("mixer", static_cast<const void*>(_mixer)));
     destroy();
 
     if (_mixer != nullptr)
@@ -80,9 +68,6 @@ AudioMixerController::~AudioMixerController()
 bool AudioMixerController::init()
 {
     _mixer = new (std::nothrow) AudioMixer(_bufferSizeInFrames, _sampleRate);
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "init",
-               AUDIO_KV("mixer", static_cast<const void*>(_mixer))
-               .add("ok", static_cast<bool>(_mixer != nullptr)));
     return _mixer != nullptr;
 }
 
@@ -99,12 +84,6 @@ bool AudioMixerController::addTrack(Track* track)
         _activeTracks.push_back(track);
         ret = true;
     }
-
-    AUDIO_DIAG(CATEGORY_PLAYER, -1, "AudioMixerController", "addTrack",
-               AUDIO_KV("track", static_cast<const void*>(track))
-               .add("trackId", track->getAudioId())
-               .add("activeTracks", static_cast<int>(_activeTracks.size()))
-               .add("added", ret));
 
     return ret;
 }
@@ -129,11 +108,8 @@ void AudioMixerController::initTrack(Track* track, std::vector<Track*>& tracksTo
                                         AUDIO_SESSION_OUTPUT_MIX);
     if (name < 0)
     {
-        // If we could not get the track name, it means that there're MAX_NUMTRACKS tracks
+        // If we could not get the track name, it means that there're MAX_NUM_TRACKS tracks
         // So ignore the new track.
-        AUDIO_DIAG(CATEGORY_PLAYER, track->getAudioId(), "AudioMixerController", "initTrack_fail",
-                   AUDIO_KV("track", static_cast<const void*>(track))
-                   .add("reason", "MAX_NUMTRACKS_reached"));
         tracksToRemove.push_back(track);
     }
     else
@@ -175,12 +151,6 @@ void AudioMixerController::initTrack(Track* track, std::vector<Track*>& tracksTo
 
         track->setVolumeDirty(false);
         track->setInitialized(true);
-
-        AUDIO_DIAG(CATEGORY_PLAYER, track->getAudioId(), "AudioMixerController", "initTrack_ok",
-                   AUDIO_KV("track", static_cast<const void*>(track))
-                   .add("name", name)
-                   .add("lVolume", lVolume)
-                   .add("rVolume", rVolume));
     }
 }
 
@@ -193,6 +163,32 @@ void AudioMixerController::mixOneFrame()
 
     std::vector<Track*> tracksToRemove;
     tracksToRemove.reserve(_activeTracks.size());
+
+    // FOR TESTING BEGIN
+//        Track* track = _activeTracks[0];
+//
+//        AudioBufferProvider::Buffer buffer;
+//        buffer.frameCount = _bufferSizeInFrames;
+//        status_t r = track->getNextBuffer(&buffer);
+////        ALOG_ASSERT(buffer.frameCount == _mixing->size / 2, "buffer.frameCount:%d, _mixing->size/2:%d", buffer.frameCount, _mixing->size/2);
+//        if (r == NO_ERROR)
+//        {
+//            ALOGV("getNextBuffer succeed ...");
+//            memcpy(_mixing->buf, buffer.raw, _mixing->size);
+//        }
+//        if (buffer.raw == nullptr)
+//        {
+//            ALOGV("Play over ...");
+//            tracksToRemove.push_back(track);
+//        }
+//        else
+//        {
+//            track->releaseBuffer(&buffer);
+//        }
+//
+//        _mixing->state = BufferState::FULL;
+//        _activeTracksMutex.unlock();
+    // FOR TESTING END
 
     Track::State state;
     // set up the tracks.
@@ -296,15 +292,8 @@ void AudioMixerController::mixOneFrame()
     {
         removeItemFromVector(_activeTracks, track);
 
-        AUDIO_DIAG(CATEGORY_PLAYER, track->getAudioId(), "AudioMixerController", "track_removed",
-                   AUDIO_KV("track", static_cast<const void*>(track))
-                   .add("state", static_cast<int>(track->getState()))
-                   .add("activeTracksAfter", static_cast<int>(_activeTracks.size())));
-
         if (track != nullptr && track->onStateChanged != nullptr)
         {
-            AUDIO_DIAG(CATEGORY_THREAD, track->getAudioId(), "AudioMixerController", "track_fire_DESTROYED",
-                       AUDIO_KV("track", static_cast<const void*>(track)));
             track->onStateChanged(Track::State::DESTROYED);
         }
         else
@@ -324,31 +313,20 @@ void AudioMixerController::mixOneFrame()
 
 void AudioMixerController::destroy()
 {
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "destroy_wait",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("isMixingFrame", _isMixingFrame.load()));
     while (_isMixingFrame)
     {
         usleep(10);
     }
     usleep(2000); // Wait for more 2ms
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "destroy_done",
-               AUDIO_KV("this", static_cast<const void*>(this)));
 }
 
 void AudioMixerController::pause()
 {
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "pause",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("activeTracks", static_cast<int>(_activeTracks.size())));
     _isPaused = true;
 }
 
 void AudioMixerController::resume()
 {
-    AUDIO_DIAG(CATEGORY_ENGINE, -1, "AudioMixerController", "resume",
-               AUDIO_KV("this", static_cast<const void*>(this))
-               .add("activeTracks", static_cast<int>(_activeTracks.size())));
     _isPaused = false;
 }
 

@@ -15,6 +15,7 @@ project(${APP_NAME})
 if(XCODE)
     if(NOT DEFINED CMAKE_XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET)
         SET (CMAKE_XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET 8.0)
+    endif()
 endif()
 
 if(NOT DEFINED BUILD_ENGINE_DONE)
@@ -24,9 +25,6 @@ if(NOT DEFINED BUILD_ENGINE_DONE)
     include(CocosBuildSet)
     add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos ${ENGINE_BINARY_PATH}/cocos/core)
 endif()
-
-# 自动刷新模块配置
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/CocosModuleConfig.cmake)
 
 # record sources, headers, resources...
 set(GAME_SOURCE)
