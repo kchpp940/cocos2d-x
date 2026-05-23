@@ -27,6 +27,7 @@ THE SOFTWARE.
 
 #include "2d/CCTransitionPageTurn.h"
 #include "base/CCDirector.h"
+#include "base/CCNodeLifecycle.h"
 #include "2d/CCActionPageTurn3D.h"
 #include "2d/CCNodeGrid.h"
 #include "renderer/CCRenderer.h"
@@ -96,8 +97,8 @@ void TransitionPageTurn::onEnter()
     _inSceneProxy->setTarget(_inScene);
     _outSceneProxy->setTarget(_outScene);
 
-    _inSceneProxy->onEnter();
-    _outSceneProxy->onEnter();
+    NodeLifecycle::enterTree(_inSceneProxy);
+    NodeLifecycle::enterTree(_outSceneProxy);
     
     Size s = Director::getInstance()->getWinSize();
     int x,y;
@@ -147,10 +148,10 @@ void TransitionPageTurn::onEnter()
 void TransitionPageTurn::onExit()
 {
     _outSceneProxy->setTarget(nullptr);
-    _outSceneProxy->setTarget(nullptr);
-    _outSceneProxy->onExit();
-    _inSceneProxy->onExit();
-    
+    _inSceneProxy->setTarget(nullptr);
+
+    // The proxies are children of the TransitionScene; the unified exit
+    // flow in TransitionScene::onExit will drive onExit for them.
     TransitionScene::onExit();
 }
 

@@ -36,6 +36,7 @@ THE SOFTWARE.
 #include "base/CCDirector.h"
 #include "base/CCScheduler.h"
 #include "base/CCEventDispatcher.h"
+#include "base/CCNodeLifecycle.h"
 #include "base/ccUTF8.h"
 #include "2d/CCCamera.h"
 #include "2d/CCActionManager.h"
@@ -208,11 +209,9 @@ void Node::cleanup()
     }
 #endif // #if CC_ENABLE_SCRIPT_BINDING
     
-    // actions
-    this->stopAllActions();
-    // timers
-    this->unscheduleAllCallbacks();
-
+    // actions + timers (centralised subsystem cleanup)
+    NodeLifecycle::cleanupSubsystems(this);
+    
     // NOTE: Although it was correct that removing event listeners associated with current node in Node::cleanup.
     // But it broke the compatibility to the versions before v3.16 .
     // User code may call `node->removeFromParent(true)` which will trigger node's cleanup method, when the node 
@@ -225,6 +224,31 @@ void Node::cleanup()
     
     for( const auto &child: _children)
         child->cleanup();
+}
+
+void Node::cleanupWithPolicy(ListenerCleanupPolicy policy)
+{
+    // Delegate to the virtual cleanup() for user-overridable behaviour
+    // (script binding dispatch, stop actions, unschedule timers,
+    // recurse into regular children).  The policy is applied at the
+    // subsystems level via NodeLifecycle::cleanupSubsystems, which is
+    // invoked by Node::cleanup.
+    //
+    // When the caller opts in to listener removal, we additionally
+    // remove the listeners registered on this node and then recurse
+    // into the regular children with the same policy.  Subclasses
+    // that manage additional children (ProtectedNode, TransitionScene,
+    // MenuItemToggle, …) override this method to also walk their own
+    // managed children.
+    cleanup();
+
+    if (policy == ListenerCleanupPolicy::REMOVE_LISTENERS)
+    {
+        if (_eventDispatcher)
+            _eventDispatcher->removeEventListenersForTarget(this);
+        for (const auto& child : _children)
+            child->cleanupWithPolicy(policy);
+    }
 }
 
 std::string Node::getDescription() const
@@ -952,8 +976,12 @@ void Node::addChildHelper(Node* child, int localZOrder, int tag, const std::stri
 
     if( _running )
     {
+        // Always emit onEnter() for the newly attached child. Only emit
+        // onEnterTransitionDidFinish() when the parent's transition is
+        // already complete — this preserves the historical guarantee that
+        // a node attached during onEnter does not see
+        // onEnterTransitionDidFinish twice.
         child->onEnter();
-        // prevent onEnterTransitionDidFinish to be called twice when a node is added in onEnter
         if (_isTransitionFinished)
         {
             child->onEnterTransitionDidFinish();
@@ -1058,15 +1086,18 @@ void Node::removeAllChildrenWithCleanup(bool cleanup)
         // IMPORTANT:
         //  -1st do onExit
         //  -2nd cleanup
+        //
+        // KEEP_LISTENERS is intentional here to preserve pre-v3.16 compatibility
+        // (issue #18104): callers that want a full teardown (remove
+        // should invoke the child's cleanupWithPolicy(REMOVE_LISTENERS)
+        // explicitly after detach.
         if(_running)
         {
-            child->onExitTransitionDidStart();
-            child->onExit();
+            NodeLifecycle::exitAndCleanupTree(child, cleanup, ListenerCleanupPolicy::KEEP_LISTENERS);
         }
-
-        if (cleanup)
+        else if (cleanup)
         {
-            child->cleanup();
+            NodeLifecycle::cleanupTree(child, ListenerCleanupPolicy::KEEP_LISTENERS);
         }
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
         auto sEngine = ScriptEngineManager::getInstance()->getScriptEngine();
@@ -1087,17 +1118,16 @@ void Node::detachChild(Node *child, ssize_t childIndex, bool doCleanup)
     // IMPORTANT:
     //  -1st do onExit
     //  -2nd cleanup
+    //
+    // KEEP_LISTENERS is intentional here to preserve pre-v3.16
+    // compatibility (issue #18104).
     if (_running)
     {
-        child->onExitTransitionDidStart();
-        child->onExit();
+        NodeLifecycle::exitAndCleanupTree(child, doCleanup, ListenerCleanupPolicy::KEEP_LISTENERS);
     }
-
-    // If you don't do cleanup, the child's actions will not get removed and the
-    // its scheduledSelectors_ dict will not get released!
-    if (doCleanup)
+    else if (doCleanup)
     {
-        child->cleanup();
+        NodeLifecycle::cleanupTree(child, ListenerCleanupPolicy::KEEP_LISTENERS);
     }
     
 #if CC_ENABLE_GC_FOR_NATIVE_OBJECTS
@@ -1592,16 +1622,12 @@ void Node::unscheduleAllCallbacks()
 
 void Node::resume()
 {
-    _scheduler->resumeTarget(this);
-    _actionManager->resumeTarget(this);
-    _eventDispatcher->resumeEventListenersForTarget(this);
+    NodeLifecycle::resumeSubsystems(this);
 }
 
 void Node::pause()
 {
-    _scheduler->pauseTarget(this);
-    _actionManager->pauseTarget(this);
-    _eventDispatcher->pauseEventListenersForTarget(this);
+    NodeLifecycle::pauseSubsystems(this);
 }
 
 // override me

@@ -35,14 +35,12 @@
 #include "base/CCVector.h"
 #include "base/CCProtocols.h"
 #include "base/CCScriptSupport.h"
+#include "base/CCListenerCleanupPolicy.h"
 #include "math/CCAffineTransform.h"
 #include "math/CCMath.h"
 #include "2d/CCComponentContainer.h"
 #include "2d/CCComponent.h"
-
-#if CC_USE_PHYSICS
 #include "physics/CCPhysicsBody.h"
-#endif
 
 NS_CC_BEGIN
 
@@ -1094,6 +1092,20 @@ public:
      * Stops all running actions and schedulers
      */
     virtual void cleanup();
+
+    /** Stops all running actions and schedulers, optionally also removing
+     *  all event listeners registered on this node and its descendants.
+     *  Delegates to the virtual cleanup() for user-overridable behaviour;
+     *  the policy is applied at the subsystems level via
+     *  NodeLifecycle::cleanupSubsystems.
+     *
+     *  Subclasses that manage additional children (ProtectedNode,
+     *  TransitionScene, MenuItemToggle, …) override this to also walk
+     *  their own managed children when the policy is REMOVE_LISTENERS,
+     *  so that event listeners on every node reachable from the root are
+     *  removed consistently.
+     */
+    virtual void cleanupWithPolicy(ListenerCleanupPolicy policy);
 
     /**
      * Override this method to draw your own node.

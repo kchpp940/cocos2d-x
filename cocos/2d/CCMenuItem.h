@@ -469,6 +469,7 @@ public:
     virtual void unselected() override;
     virtual void setEnabled(bool var) override;
     virtual void cleanup() override;
+    virtual void cleanupWithPolicy(ListenerCleanupPolicy policy) override;
     
 CC_CONSTRUCTOR_ACCESS:
     /**
