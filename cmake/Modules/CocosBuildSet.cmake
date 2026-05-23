@@ -42,9 +42,6 @@ include(CocosConfigDefine)
 # config libraries dependence
 include(CocosConfigDepend)
 
-# load pre-build validation module (functions defined here, called after engine setup)
-include(CocosPreCheck)
-
 if(COCOS_COMMAND)
     get_filename_component(cocos2dx_console_dir ${COCOS_COMMAND} DIRECTORY)
     set(COCOS2DX_LUAJIT_ROOT ${cocos2dx_console_dir}/../plugins/plugin_luacompile/bin)

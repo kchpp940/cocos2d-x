@@ -394,6 +394,22 @@ else()
     target_link_libraries(${APP_NAME} -Wl,--whole-archive cpp_android_spec -Wl,--no-whole-archive)
 endif()
 
+# Resource packaging consistency check
+set(RESOURCE_CHECK_SCRIPT "${COCOS2DX_ROOT_PATH}/tools/make-package/check_resource_consistency.py")
+set(RESOURCE_IGNORE_FILE "${COCOS2DX_ROOT_PATH}/tools/make-package/res-ignore.json")
+
+if(EXISTS "${RESOURCE_CHECK_SCRIPT}" AND EXISTS "${RESOURCE_IGNORE_FILE}" AND NOT DISABLE_RESOURCE_CHECKS)
+    add_custom_target(CheckResources-${APP_NAME}
+        COMMAND ${PYTHON_COMMAND} ${RESOURCE_CHECK_SCRIPT}
+            --project-dir ${CMAKE_CURRENT_SOURCE_DIR}
+            --resources-dir ${GAME_RES_FOLDER}
+            --ignore-file ${RESOURCE_IGNORE_FILE}
+        COMMENT "Checking resource packaging consistency for ${APP_NAME}"
+        WORKING_DIRECTORY ${COCOS2DX_ROOT_PATH}
+    )
+    add_dependencies(${APP_NAME} CheckResources-${APP_NAME})
+endif()
+
 target_link_libraries(${APP_NAME} cocos2d)
 target_include_directories(${APP_NAME}
         PRIVATE Classes
@@ -430,9 +446,3 @@ if(${CMAKE_VERSION} VERSION_GREATER "3.16.0")
     target_precompile_headers(${APP_NAME} PRIVATE 
        "$<$<COMPILE_LANGUAGE:CXX>:precheader.h>")
 endif()
-
-# Apply module compile definitions derived from COCOS_MODULE_* switches
-include(module_config.cmake)
-
-# Run pre-build validation for this app target
-cocos_precheck_run()

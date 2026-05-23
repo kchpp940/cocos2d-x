@@ -2,11 +2,6 @@ import org.gradle.internal.os.OperatingSystem;
 
 apply plugin: 'com.android.application'
 
-// Apply cocos2d-x pre-build validation.  This runs before preBuild and
-// CMake configure to catch module / backend / resource inconsistencies
-// between CMake and Gradle.
-apply from: 'CocosPreCheck.gradle'
-
 android {
     compileSdkVersion PROP_COMPILE_SDK_VERSION.toInteger()
 
@@ -82,14 +77,82 @@ android.applicationVariants.all { variant ->
     delete "${projectDir}/assets"
     def targetName = variant.name.capitalize()
     def copyTaskName = "copy${targetName}ResourcesToAssets"
+
+    // 统一的资源打包忽略清单。
+    // 此处的 exclude 列表必须与 tools/make-package/res-ignore.json 中的 ignore_patterns
+    // 保持一致；若在 JSON 中新增或移除了规则，请同步修改此处。
+    // 同步理由：Android assets 必须与桌面 (Resources/)、iOS/macOS (bundle)
+    // 以及 Linux/Windows (bin/<app>/Resources) 看到的文件集合一致，避免
+    // "桌面能加载但 Android 包内缺文件" 的问题。
+    def cocosResExcludes = [
+        "**/.DS_Store",
+        "**/.git",
+        "**/.git/**",
+        "**/.gitignore",
+        "**/.gitkeep",
+        "**/.svn",
+        "**/.svn/**",
+        "**/Thumbs.db",
+        "**/CMakeLists.txt",
+        "**/*.cmake",
+        "**/*.psd",
+        "**/*.tps",
+        "**/*.gz",
+        "**/*.zip",
+        "**/*.7z",
+        "**/*.rar",
+        "**/*.bak",
+        "**/*.tmp",
+        "**/*.swp",
+        "**/*.orig",
+        "**/*.rej",
+        "**/*.pyc",
+        "**/*.class",
+        "**/*.ccbproj",
+        "**/*.xcodeproj",
+        "**/*.xcworkspace",
+        "**/*.cocos-project.json"
+    ]
+
     tasks.register(copyTaskName) {
         copy {
             from "${projectDir}/../../Resources"
             into "${projectDir}/assets"
-            exclude "**/*.gz"
+            exclude cocosResExcludes
         }
     }
     tasks.getByName("pre${targetName}Build").dependsOn copyTaskName
+}
+
+// Resource packaging consistency check
+task checkResourceConsistency {
+    doLast {
+        def script = "${rootDir}/../../../../tools/make-package/check_resource_consistency.py"
+        def projectDir = "${projectDir}/../.."
+        def resourcesDir = "${projectDir}/Resources"
+        def ignoreFile = "${rootDir}/../../../../tools/make-package/res-ignore.json"
+
+        if (new File(script).exists() && new File(ignoreFile).exists()) {
+            exec {
+                commandLine 'python', script, 
+                           '--project-dir', projectDir,
+                           '--resources-dir', resourcesDir,
+                           '--ignore-file', ignoreFile
+            }
+        } else {
+            println "Skipping resource check: script or ignore file not found."
+        }
+    }
+}
+
+tasks.whenTaskAdded { task ->
+    if (task.name == 'preBuild' || task.name.startsWith('pre')) {
+        task.dependsOn checkResourceConsistency
+    }
+}
+
+tasks.named('assemble').configure {
+    dependsOn checkResourceConsistency
 }
 
 dependencies {

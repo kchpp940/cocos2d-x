@@ -1,14 +1,27 @@
 include(CMakeParseArguments)
 
 # copy resource `FILES` and `FOLDERS` to TARGET_FILE_DIR/Resources
+# If `tools/make-package/res-ignore.json` exists relative to
+# `${COCOS2DX_ROOT_PATH}`, the ignore list in that file is applied so that
+# the files copied to the binary output match the Android assets bundle
+# and the release archive (see docs/RELEASE_ENGINEERING.md § "Resource
+# Packaging").
 function(cocos_copy_target_res cocos_target)
     set(oneValueArgs LINK_TO)
     set(multiValueArgs FOLDERS)
     cmake_parse_arguments(opt "" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
     if(NOT TARGET SYNC_RESOURCE-${cocos_target})
-        message(WARNING "SyncResource targe for ${cocos_target} is not defined")
+        message(WARNING "SyncResource target for ${cocos_target} is not defined")
         return()
+    endif()
+
+    set(_ignore_args)
+    if(DEFINED COCOS2DX_ROOT_PATH)
+        set(_ignore_file "${COCOS2DX_ROOT_PATH}/tools/make-package/res-ignore.json")
+        if(EXISTS "${_ignore_file}")
+            list(APPEND _ignore_args "--ignore-file" "${_ignore_file}")
+        endif()
     endif()
 
     # linking folders
@@ -18,7 +31,7 @@ function(cocos_copy_target_res cocos_target)
         add_custom_command(TARGET SYNC_RESOURCE-${cocos_target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E echo "    copying to ${link_folder_abs}"
             COMMAND ${PYTHON_COMMAND} ARGS ${COCOS2DX_ROOT_PATH}/cmake/scripts/sync_folder.py
-                -s ${cc_folder} -d ${link_folder_abs}
+                -s ${cc_folder} -d ${link_folder_abs} ${_ignore_args}
         )
     endforeach()
 endfunction()

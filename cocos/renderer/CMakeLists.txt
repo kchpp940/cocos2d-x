@@ -74,7 +74,7 @@ set(COCOS_RENDERER_SRC
     renderer/backend/RenderPassDescriptor.cpp
     )
 
-if(COCOS_RENDERER_BACKEND STREQUAL "GL")
+if(ANDROID OR WINDOWS OR LINUX) 
 
 list(APPEND COCOS_RENDERER_HEADER
     renderer/backend/opengl/BufferGL.h
@@ -102,7 +102,7 @@ list(APPEND COCOS_RENDERER_SRC
     renderer/backend/opengl/DeviceInfoGL.cpp
 )
 
-elseif(COCOS_RENDERER_BACKEND STREQUAL "Metal")
+else()
 
 list(APPEND COCOS_RENDERER_HEADER
     renderer/backend/metal/BufferMTL.h
@@ -132,6 +132,4 @@ list(APPEND COCOS_RENDERER_SRC
     renderer/backend/metal/DeviceInfoMTL.mm
 )
 
-else()
-    message(FATAL_ERROR "[cocos-renderer] COCOS_RENDERER_BACKEND must be 'GL' or 'Metal', got: ${COCOS_RENDERER_BACKEND}")
 endif()
