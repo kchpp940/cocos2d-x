@@ -514,7 +514,7 @@ void EventDispatcher::addEventListenerWithSceneGraphPriority(EventListener* list
     addEventListener(listener);
 }
 
-#if CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS && COCOS2D_DEBUG > 0
+#if CC_DEBUG_ASSERT_ENABLED && CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS
 
 void EventDispatcher::debugCheckNodeHasNoEventListenersOnDestruction(Node* node)
 {
@@ -574,7 +574,7 @@ void EventDispatcher::debugCheckNodeHasNoEventListenersOnDestruction(Node* node)
     }
 }
 
-#endif  // #if CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS && COCOS2D_DEBUG > 0
+#endif  // #if CC_DEBUG_ASSERT_ENABLED && CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS
 
 
 void EventDispatcher::addEventListenerWithFixedPriority(EventListener* listener, int fixedPriority)
@@ -902,6 +902,10 @@ void EventDispatcher::dispatchEvent(Event* event)
 {
     if (!_isEnabled)
         return;
+    
+#if CC_DEBUG_EVENT_LOG_ENABLED
+    CC_DEBUG_LOG_INFO("EventDispatcher::dispatchEvent type=%d", static_cast<int>(event->getType()));
+#endif
     
     updateDirtyFlagForSceneGraph();
     

@@ -354,8 +354,7 @@ void Director::calculateDeltaTime()
         _deltaTime = MAX(0, _deltaTime);
     }
 
-#if COCOS2D_DEBUG
-    // If we are debugging our code, prevent big delta time
+#if CC_DEBUG_SCHEDULER_TIMING_ENABLED
     if (_deltaTime > 0.2f)
     {
         _deltaTime = 1 / 60.0f;

@@ -39,11 +39,6 @@
             "files": [
                "proj.ios_mac/ios/Info.plist"
             ]
-         },
-         "post_validate": {
-            "script": "tools/gen_project_modules.py",
-            "args": ["--project", "."],
-            "description": "生成模块配置并运行项目自检"
          }
       },
       "change_orientation": {

@@ -82,7 +82,50 @@ endif()
 
  # Set macro definitions for special platforms
  function(use_cocos2dx_compile_define target)
-    target_compile_definitions(${target} PUBLIC $<$<CONFIG:Debug>:COCOS2D_DEBUG=1>)
+    # -----------------------------------------------------------------------
+    # Unified DebugProfile (see cocos/base/CCDebugProfile.h)
+    #
+    # Instead of sprinkling `COCOS2D_DEBUG`, `CC_ENABLE_PROFILERS`, ... across
+    # every platform build file, we define a single `CC_DEBUG_PROFILE` macro:
+    #   0 = OFF       (Release)
+    #   1 = ERRORS    (asserts + error/warn logs)
+    #   2 = BASIC     (as above + info logs + render stats)
+    #   3 = VERBOSE   (everything: profilers, texture tracker, scheduler
+    #                  timing, event dispatch log, ...)
+    #
+    # Default values derived from CMAKE_BUILD_TYPE:
+    #   - Debug          -> CC_DEBUG_PROFILE_BASIC (2)
+    #   - RelWithDebInfo -> CC_DEBUG_PROFILE_BASIC (2)
+    #   - Release        -> CC_DEBUG_PROFILE_OFF   (0)
+    #   - MinSizeRel     -> CC_DEBUG_PROFILE_OFF   (0)
+    #
+    # You can override by setting CC_DEBUG_PROFILE_VALUE explicitly:
+    #   set(CC_DEBUG_PROFILE_VALUE 3)
+    #   use_cocos2dx_compile_define(my_target)
+    # Or pass via command line:
+    #   cmake -DCC_DEBUG_PROFILE_VALUE=3 ...
+    # -----------------------------------------------------------------------
+
+    # Determine default profile based on build type
+    if(NOT DEFINED CC_DEBUG_PROFILE_VALUE)
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+            set(CC_DEBUG_PROFILE_VALUE 2) # BASIC
+        else()
+            set(CC_DEBUG_PROFILE_VALUE 0) # OFF
+        endif()
+    endif()
+
+    target_compile_definitions(${target} PUBLIC
+        $<$<CONFIG:Debug>:CC_DEBUG_PROFILE=${CC_DEBUG_PROFILE_VALUE}>
+        $<$<CONFIG:Release>:CC_DEBUG_PROFILE=0>
+        $<$<CONFIG:RelWithDebInfo>:CC_DEBUG_PROFILE=${CC_DEBUG_PROFILE_VALUE}>
+        $<$<CONFIG:MinSizeRel>:CC_DEBUG_PROFILE=0>
+    )
+    # Legacy COCOS2D_DEBUG kept for code that still checks it.
+    target_compile_definitions(${target} PUBLIC
+        $<$<CONFIG:Debug>:COCOS2D_DEBUG=1>
+        $<$<CONFIG:RelWithDebInfo>:COCOS2D_DEBUG=1>
+    )
     if(APPLE)
         target_compile_definitions(${target} PUBLIC __APPLE__)
         target_compile_definitions(${target} PUBLIC USE_FILE32API)

@@ -53,6 +53,16 @@ android {
     }
 
     buildTypes {
+        debug {
+            debuggable true
+            jniDebuggable true
+            renderscriptDebuggable true
+            externalNativeBuild {
+                cmake {
+                    arguments "-DCC_DEBUG_PROFILE_VALUE=2"
+                }
+            }
+        }
         release {
             debuggable false
             jniDebuggable false
@@ -60,16 +70,26 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            externalNativeBuild {
+                cmake {
+                    arguments "-DCC_DEBUG_PROFILE_VALUE=0"
+                }
+            }
             if (project.hasProperty("RELEASE_STORE_FILE")) {
                 signingConfig signingConfigs.release
             }
         }
+    }
+}
 
-        debug {
-            debuggable true
-            jniDebuggable true
-            renderscriptDebuggable true
+// Allow overriding via -PCC_DEBUG_PROFILE_VALUE=N on the Gradle command line
+def ccOverrideProfile = project.hasProperty("CC_DEBUG_PROFILE_VALUE") ? project.property("CC_DEBUG_PROFILE_VALUE") : null
+if (ccOverrideProfile != null) {
+    android.buildTypes.each { bt ->
+        bt.externalNativeBuild.cmake.arguments = bt.externalNativeBuild.cmake.arguments.findAll {
+            !it.startsWith("-DCC_DEBUG_PROFILE_VALUE=")
         }
+        bt.externalNativeBuild.cmake.arguments.add("-DCC_DEBUG_PROFILE_VALUE=${ccOverrideProfile}")
     }
 }
 

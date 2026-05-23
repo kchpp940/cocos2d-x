@@ -28,10 +28,16 @@ THE SOFTWARE.
 #pragma once
 
 #include "platform/CCPlatformConfig.h"
+#include "base/CCDebugProfile.h"
 
 /**
  * @file
  * cocos2d (cc) configuration file.
+ *
+ * Debug-related switches that previously lived here (e.g. CC_ENABLE_PROFILERS)
+ * are now driven by the unified `CC_DEBUG_PROFILE` configuration declared in
+ * `base/CCDebugProfile.h`.  You can still override an individual switch by
+ * defining it AFTER including this header.
  */
 
 /** @def CC_ENABLE_STACKABLE_ACTIONS
@@ -240,9 +246,13 @@ THE SOFTWARE.
  * once per second showing average time (in milliseconds) required to execute the specific routine(s).
  * Useful for debugging purposes only. It is recommended to leave it disabled.
  * To enable set it to a value different than 0. Disabled by default.
+ *
+ * Default value is driven by `CC_DEBUG_PROFILE` (see `base/CCDebugProfile.h`).
+ * Override by defining `CC_ENABLE_PROFILERS` before including this header,
+ * or by defining `CC_DEBUG_PROFILERS_ENABLED` after including it.
  */
 #ifndef CC_ENABLE_PROFILERS
-#define CC_ENABLE_PROFILERS 0
+#define CC_ENABLE_PROFILERS CC_DEBUG_PROFILERS_ENABLED
 #endif
 
 /** Enable Lua engine debug log. */

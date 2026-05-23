@@ -80,6 +80,7 @@ set(COCOS_BASE_HEADER
     base/CCScheduler.h
     base/CCEventType.h
     base/CCIMEDispatcher.h
+    base/CCDebugProfile.h
     )
 
 set(COCOS_BASE_SRC

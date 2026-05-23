@@ -42,6 +42,8 @@ NS_CC_BEGIN
 
 TextureTracker* TextureTracker::s_instance = nullptr;
 
+#if CC_DEBUG_TEXTURE_TRACKER_ENABLED
+
 float TextureTrackInfo::getAgeInSeconds() const
 {
     auto now = std::chrono::steady_clock::now();
@@ -424,344 +426,6 @@ void TextureTracker::trackAnimationUse(const std::string& name)
     }
 }
 
-const std::unordered_map<std::string, TextureTrackInfo>& TextureTracker::getTextureInfo() const
-{
-    return _textureInfo;
-}
-
-const std::unordered_map<std::string, SpriteFrameTrackInfo>& TextureTracker::getSpriteFrameInfo() const
-{
-    return _spriteFrameInfo;
-}
-
-const std::unordered_map<std::string, AnimationTrackInfo>& TextureTracker::getAnimationInfo() const
-{
-    return _animationInfo;
-}
-
-std::vector<std::string> TextureTracker::getDuplicateLoadedTextures() const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.loadCount > 1 || pair.second.instanceCount > 1)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-std::vector<std::string> TextureTracker::getSamePathMultiInstanceTextures() const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.instanceCount > 1)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-std::vector<std::string> TextureTracker::getMultiPathSameResourceTextures() const
-{
-    std::unordered_map<std::string, std::vector<std::string>> hashToPaths;
-    for (const auto& pair : _textureInfo)
-    {
-        const auto& info = pair.second;
-        if (info.width > 0 && info.height > 0)
-        {
-            char key[128];
-            snprintf(key, sizeof(key), "%dx%d-%d-%s",
-                info.width, info.height,
-                static_cast<int>(info.pixelFormat),
-                info.filePath.c_str());
-            hashToPaths[key].push_back(pair.first);
-        }
-    }
-    
-    std::vector<std::string> result;
-    for (const auto& pair : hashToPaths)
-    {
-        if (pair.second.size() > 1)
-        {
-            for (const auto& path : pair.second)
-            {
-                result.push_back(path);
-            }
-        }
-    }
-    return result;
-}
-
-std::vector<std::string> TextureTracker::getLongIdleTextures(float idleThresholdSeconds) const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-std::vector<std::string> TextureTracker::getLongIdleSpriteFrames(float idleThresholdSeconds) const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _spriteFrameInfo)
-    {
-        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-void TextureTracker::markTextureForRelease(const std::string& path)
-{
-    auto it = _textureInfo.find(path);
-    if (it != _textureInfo.end())
-    {
-        it->second.isMarkedForRelease = true;
-    }
-}
-
-void TextureTracker::markSpriteFrameForRelease(const std::string& name)
-{
-    auto it = _spriteFrameInfo.find(name);
-    if (it != _spriteFrameInfo.end())
-    {
-        it->second.isMarkedForRelease = true;
-    }
-}
-
-void TextureTracker::unmarkTextureForRelease(const std::string& path)
-{
-    auto it = _textureInfo.find(path);
-    if (it != _textureInfo.end())
-    {
-        it->second.isMarkedForRelease = false;
-    }
-}
-
-void TextureTracker::unmarkSpriteFrameForRelease(const std::string& name)
-{
-    auto it = _spriteFrameInfo.find(name);
-    if (it != _spriteFrameInfo.end())
-    {
-        it->second.isMarkedForRelease = false;
-    }
-}
-
-void TextureTracker::releaseMarkedResources()
-{
-    auto textureCache = Director::getInstance()->getTextureCache();
-    auto spriteFrameCache = SpriteFrameCache::getInstance();
-    
-    std::vector<std::string> texturesToRemove;
-    std::vector<std::string> framesToRemove;
-    
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.isMarkedForRelease)
-        {
-            texturesToRemove.push_back(pair.first);
-        }
-    }
-    
-    for (const auto& pair : _spriteFrameInfo)
-    {
-        if (pair.second.isMarkedForRelease)
-        {
-            framesToRemove.push_back(pair.first);
-        }
-    }
-    
-    for (const auto& name : framesToRemove)
-    {
-        spriteFrameCache->removeSpriteFrameByName(name);
-        _spriteFrameInfo.erase(name);
-    }
-    
-    for (const auto& path : texturesToRemove)
-    {
-        textureCache->removeTextureForKey(path);
-        _textureInfo.erase(path);
-    }
-}
-
-void TextureTracker::setLongIdleThreshold(float seconds)
-{
-    _longIdleThreshold = seconds;
-}
-
-float TextureTracker::getLongIdleThreshold() const
-{
-    return _longIdleThreshold;
-}
-
-void TextureTracker::forEachTexture(std::function<void(const TextureTrackInfo&)> callback) const
-{
-    for (const auto& pair : _textureInfo)
-    {
-        callback(pair.second);
-    }
-}
-
-void TextureTracker::forEachSpriteFrame(std::function<void(const SpriteFrameTrackInfo&)> callback) const
-{
-    for (const auto& pair : _spriteFrameInfo)
-    {
-        callback(pair.second);
-    }
-}
-
-void TextureTracker::forEachAnimation(std::function<void(const AnimationTrackInfo&)> callback) const
-{
-    for (const auto& pair : _animationInfo)
-    {
-        callback(pair.second);
-    }
-}
-
-void TextureTracker::clear()
-{
-    _textureInfo.clear();
-    _spriteFrameInfo.clear();
-    _animationInfo.clear();
-    _textureToPath.clear();
-    _spriteFrameToName.clear();
-    _animationToName.clear();
-}
-
-size_t TextureTracker::calculateTextureMemorySize(Texture2D* texture) const
-{
-    if (!texture)
-        return 0;
-    
-    unsigned int bpp = texture->getBitsPerPixelForFormat();
-    size_t baseSize = texture->getPixelsWide() * texture->getPixelsHigh() * bpp / 8;
-    
-    if (texture->hasMipmaps())
-    {
-        size_t mipSize = 0;
-        int w = texture->getPixelsWide() / 2;
-        int h = texture->getPixelsHigh() / 2;
-        while (w > 0 || h > 0)
-        {
-            mipSize += w * h * bpp / 8;
-            w /= 2;
-            h /= 2;
-        }
-        baseSize += mipSize;
-    }
-    
-    return baseSize;
-}
-
-void TextureTracker::updateTextureSpriteFrameRelation(const std::string& texturePath, const std::string& spriteFrameName)
-{
-    auto it = _textureInfo.find(texturePath);
-    if (it != _textureInfo.end())
-    {
-        it->second.spriteFrames.insert(spriteFrameName);
-    }
-}
-
-void TextureTracker::updateAnimationSpriteFrameRelation(const std::string& animationName, const std::vector<std::string>& frameNames)
-{
-    for (const auto& frameName : frameNames)
-    {
-        auto sfIt = _spriteFrameInfo.find(frameName);
-        if (sfIt != _spriteFrameInfo.end())
-        {
-            sfIt->second.animations.insert(animationName);
-            
-            auto texIt = _textureInfo.find(sfIt->second.texturePath);
-            if (texIt != _textureInfo.end())
-            {
-                texIt->second.animations.insert(animationName);
-            }
-        }
-    }
-}
-
-int TextureTrackInfo::getCurrentSceneReferenceCount() const
-{
-    int count = 0;
-    for (const auto& pair : referencingNodes)
-    {
-        if (pair.second.isInCurrentScene)
-            count++;
-    }
-    return count;
-}
-
-std::vector<std::string> TextureTrackInfo::getCurrentSceneNodePaths() const
-{
-    std::vector<std::string> paths;
-    for (const auto& pair : referencingNodes)
-    {
-        if (pair.second.isInCurrentScene)
-            paths.push_back(pair.second.nodePath);
-    }
-    return paths;
-}
-
-int SpriteFrameTrackInfo::getCurrentSceneReferenceCount() const
-{
-    int count = 0;
-    for (const auto& pair : referencingNodes)
-    {
-        if (pair.second.isInCurrentScene)
-            count++;
-    }
-    return count;
-}
-
-std::vector<std::string> SpriteFrameTrackInfo::getCurrentSceneNodePaths() const
-{
-    std::vector<std::string> paths;
-    for (const auto& pair : referencingNodes)
-    {
-        if (pair.second.isInCurrentScene)
-            paths.push_back(pair.second.nodePath);
-    }
-    return paths;
-}
-
-int AnimationTrackInfo::getCurrentScenePlayCount() const
-{
-    int count = 0;
-    for (const auto& pair : playingInstances)
-    {
-        if (pair.second.isInCurrentScene)
-            count++;
-    }
-    return count;
-}
-
-std::vector<std::string> AnimationTrackInfo::getCurrentScenePlayerPaths() const
-{
-    std::vector<std::string> paths;
-    for (const auto& pair : playingInstances)
-    {
-        if (pair.second.isInCurrentScene)
-            paths.push_back(pair.second.nodePath);
-    }
-    return paths;
-}
-
-std::string TrackerStats::getCurrentSceneMemoryString() const
-{
-    return utils::getSizeString(currentSceneTextureMemory);
-}
-
 void TextureTracker::trackSpriteNode(Sprite* sprite)
 {
     if (!_enabled || !sprite)
@@ -890,272 +554,6 @@ void TextureTracker::trackAnimationStop(const std::string& animationName, Node* 
     }
 }
 
-void TextureTracker::updateNodeSceneMembership()
-{
-    for (auto& pair : _textureInfo)
-    {
-        for (auto& nodePair : pair.second.referencingNodes)
-        {
-            nodePair.second.isInCurrentScene = isNodeInCurrentScene(nodePair.first);
-        }
-    }
-
-    for (auto& pair : _spriteFrameInfo)
-    {
-        for (auto& nodePair : pair.second.referencingNodes)
-        {
-            nodePair.second.isInCurrentScene = isNodeInCurrentScene(nodePair.first);
-        }
-    }
-
-    for (auto& pair : _animationInfo)
-    {
-        for (auto& nodePair : pair.second.playingInstances)
-        {
-            nodePair.second.isInCurrentScene = isNodeInCurrentScene(nodePair.first);
-        }
-    }
-}
-
-std::vector<std::string> TextureTracker::getCurrentSceneDuplicateTextures() const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.loadCount > 1 && pair.second.getCurrentSceneReferenceCount() > 0)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-std::vector<std::string> TextureTracker::getCurrentSceneLongIdleTextures(float idleThresholdSeconds) const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds && pair.second.getCurrentSceneReferenceCount() > 0)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-std::vector<std::string> TextureTracker::getCurrentSceneLongIdleSpriteFrames(float idleThresholdSeconds) const
-{
-    std::vector<std::string> result;
-    for (const auto& pair : _spriteFrameInfo)
-    {
-        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds && pair.second.getCurrentSceneReferenceCount() > 0)
-        {
-            result.push_back(pair.first);
-        }
-    }
-    return result;
-}
-
-void TextureTracker::forEachCurrentSceneTexture(std::function<void(const TextureTrackInfo&)> callback) const
-{
-    for (const auto& pair : _textureInfo)
-    {
-        if (pair.second.getCurrentSceneReferenceCount() > 0)
-        {
-            callback(pair.second);
-        }
-    }
-}
-
-void TextureTracker::forEachCurrentSceneSpriteFrame(std::function<void(const SpriteFrameTrackInfo&)> callback) const
-{
-    for (const auto& pair : _spriteFrameInfo)
-    {
-        if (pair.second.getCurrentSceneReferenceCount() > 0)
-        {
-            callback(pair.second);
-        }
-    }
-}
-
-void TextureTracker::forEachCurrentSceneAnimation(std::function<void(const AnimationTrackInfo&)> callback) const
-{
-    for (const auto& pair : _animationInfo)
-    {
-        if (pair.second.getCurrentScenePlayCount() > 0)
-        {
-            callback(pair.second);
-        }
-    }
-}
-
-std::string TextureTracker::getNodePath(Node* node) const
-{
-    if (!node)
-        return "";
-
-    std::string path;
-    Node* current = node;
-    while (current)
-    {
-        std::string name = current->getName();
-        if (name.empty())
-        {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "<%s_tag%d>", typeid(*current).name(), current->getTag());
-            name = buf;
-        }
-        if (path.empty())
-            path = name;
-        else
-            path = name + "/" + path;
-        current = current->getParent();
-    }
-    return path;
-}
-
-bool TextureTracker::isNodeInCurrentScene(Node* node) const
-{
-    if (!node)
-        return false;
-
-    auto director = Director::getInstance();
-    auto runningScene = director->getRunningScene();
-    if (!runningScene)
-        return false;
-
-    Node* current = node;
-    while (current)
-    {
-        if (current == runningScene)
-            return true;
-        current = current->getParent();
-    }
-    return false;
-}
-
-void TextureTracker::removeNodeFromTextureInfo(Node* node, const std::string& texturePath)
-{
-    auto texIt = _textureInfo.find(texturePath);
-    if (texIt != _textureInfo.end())
-    {
-        texIt->second.referencingNodes.erase(node);
-    }
-}
-
-void TextureTracker::removeNodeFromSpriteFrameInfo(Node* node, const std::string& spriteFrameName)
-{
-    auto sfIt = _spriteFrameInfo.find(spriteFrameName);
-    if (sfIt != _spriteFrameInfo.end())
-    {
-        sfIt->second.referencingNodes.erase(node);
-    }
-}
-
-void TextureTracker::updateNodeReferenceInfo(NodeReferenceInfo& refInfo, Node* node)
-{
-    refInfo.node = node;
-    refInfo.nodeName = node->getName();
-    refInfo.nodeTag = node->getTag();
-    refInfo.nodePath = getNodePath(node);
-    refInfo.isInCurrentScene = isNodeInCurrentScene(node);
-}
-
-TrackerStats TextureTracker::getStats() const
-{
-    TrackerStats stats;
-    
-    stats.textureCount = static_cast<int>(_textureInfo.size());
-    stats.spriteFrameCount = static_cast<int>(_spriteFrameInfo.size());
-    stats.animationCount = static_cast<int>(_animationInfo.size());
-    
-    for (const auto& pair : _textureInfo)
-    {
-        stats.totalTextureMemory += pair.second.memorySize;
-        stats.totalCacheHits += pair.second.cacheHitCount;
-        if (pair.second.loadCount > 1 || pair.second.instanceCount > 1)
-        {
-            stats.duplicateLoadCount++;
-        }
-        if (pair.second.instanceCount > 1)
-        {
-            stats.samePathMultiInstanceCount++;
-        }
-        if (pair.second.loadCount > 1 && pair.second.instanceCount <= 1)
-        {
-            stats.multiPathSameResourceCount++;
-        }
-        if (pair.second.getIdleTimeInSeconds() >= _longIdleThreshold)
-        {
-            stats.longIdleTextureCount++;
-        }
-        
-        int sceneRefs = pair.second.getCurrentSceneReferenceCount();
-        if (sceneRefs > 0)
-        {
-            stats.currentSceneTextureCount++;
-            stats.currentSceneTextureMemory += pair.second.memorySize;
-            if (pair.second.loadCount > 1 || pair.second.instanceCount > 1)
-            {
-                stats.currentSceneDuplicateCount++;
-            }
-        }
-    }
-    
-    for (const auto& pair : _spriteFrameInfo)
-    {
-        if (pair.second.getIdleTimeInSeconds() >= _longIdleThreshold)
-        {
-            stats.longIdleSpriteFrameCount++;
-        }
-        if (pair.second.getCurrentSceneReferenceCount() > 0)
-        {
-            stats.currentSceneSpriteFrameCount++;
-        }
-    }
-    
-    for (const auto& pair : _animationInfo)
-    {
-        int playCount = pair.second.getCurrentScenePlayCount();
-        if (playCount > 0)
-        {
-            stats.currentSceneAnimationCount++;
-            stats.playingAnimationCount += playCount;
-        }
-    }
-    
-    stats.spriteNodeCount = static_cast<int>(_nodeToSpriteFrames.size());
-    
-    return stats;
-}
-
-std::string TextureTracker::getStatsString() const
-{
-    auto stats = getStats();
-    std::stringstream ss;
-    
-    ss << "=== Texture Tracker Statistics ===\n";
-    ss << "=== Global ===\n";
-    ss << "Textures: " << stats.textureCount << "\n";
-    ss << "SpriteFrames: " << stats.spriteFrameCount << "\n";
-    ss << "Animations: " << stats.animationCount << "\n";
-    ss << "Total Memory: " << stats.getTotalMemoryString() << "\n";
-    ss << "Total Cache Hits: " << stats.totalCacheHits << "\n";
-    ss << "Duplicate Loaded Textures: " << stats.duplicateLoadCount << "\n";
-    ss << "Long Idle Textures: " << stats.longIdleTextureCount << "\n";
-    ss << "Long Idle SpriteFrames: " << stats.longIdleSpriteFrameCount << "\n";
-    ss << "\n=== Current Scene ===\n";
-    ss << "Textures in Scene: " << stats.currentSceneTextureCount << "\n";
-    ss << "Scene Texture Memory: " << stats.getCurrentSceneMemoryString() << "\n";
-    ss << "SpriteFrames in Scene: " << stats.currentSceneSpriteFrameCount << "\n";
-    ss << "Animations in Scene: " << stats.currentSceneAnimationCount << "\n";
-    ss << "Scene Duplicates: " << stats.currentSceneDuplicateCount << "\n";
-    ss << "Playing Animations: " << stats.playingAnimationCount << "\n";
-    ss << "Sprite Nodes: " << stats.spriteNodeCount << "\n";
-    
-    return ss.str();
-}
-
 void TextureTracker::untrackAllByNode(Node* node)
 {
     if (!node)
@@ -1277,6 +675,33 @@ void TextureTracker::clearAllNodeSceneMembership()
     }
 }
 
+void TextureTracker::updateNodeSceneMembership()
+{
+    for (auto& pair : _textureInfo)
+    {
+        for (auto& nodePair : pair.second.referencingNodes)
+        {
+            nodePair.second.isInCurrentScene = isNodeInCurrentScene(nodePair.first);
+        }
+    }
+
+    for (auto& pair : _spriteFrameInfo)
+    {
+        for (auto& nodePair : pair.second.referencingNodes)
+        {
+            nodePair.second.isInCurrentScene = isNodeInCurrentScene(nodePair.first);
+        }
+    }
+
+    for (auto& pair : _animationInfo)
+    {
+        for (auto& nodePair : pair.second.playingInstances)
+        {
+            nodePair.second.isInCurrentScene = isNodeInCurrentScene(nodePair.first);
+        }
+    }
+}
+
 void TextureTracker::removeTextureByPath(const std::string& path)
 {
     auto it = _textureInfo.find(path);
@@ -1339,5 +764,695 @@ void TextureTracker::removeAnimationByName(const std::string& name)
         _animationInfo.erase(it);
     }
 }
+
+const std::unordered_map<std::string, TextureTrackInfo>& TextureTracker::getTextureInfo() const
+{
+    return _textureInfo;
+}
+
+const std::unordered_map<std::string, SpriteFrameTrackInfo>& TextureTracker::getSpriteFrameInfo() const
+{
+    return _spriteFrameInfo;
+}
+
+const std::unordered_map<std::string, AnimationTrackInfo>& TextureTracker::getAnimationInfo() const
+{
+    return _animationInfo;
+}
+
+std::vector<std::string> TextureTracker::getDuplicateLoadedTextures() const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.loadCount > 1 || pair.second.instanceCount > 1)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getCurrentSceneDuplicateTextures() const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.loadCount > 1 && pair.second.getCurrentSceneReferenceCount() > 0)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getSamePathMultiInstanceTextures() const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.instanceCount > 1)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getMultiPathSameResourceTextures() const
+{
+    std::unordered_map<std::string, std::vector<std::string>> hashToPaths;
+    for (const auto& pair : _textureInfo)
+    {
+        const auto& info = pair.second;
+        if (info.width > 0 && info.height > 0)
+        {
+            char key[128];
+            snprintf(key, sizeof(key), "%dx%d-%d-%s",
+                info.width, info.height,
+                static_cast<int>(info.pixelFormat),
+                info.filePath.c_str());
+            hashToPaths[key].push_back(pair.first);
+        }
+    }
+    
+    std::vector<std::string> result;
+    for (const auto& pair : hashToPaths)
+    {
+        if (pair.second.size() > 1)
+        {
+            for (const auto& path : pair.second)
+            {
+                result.push_back(path);
+            }
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getLongIdleTextures(float idleThresholdSeconds) const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getLongIdleSpriteFrames(float idleThresholdSeconds) const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _spriteFrameInfo)
+    {
+        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getCurrentSceneLongIdleTextures(float idleThresholdSeconds) const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds && pair.second.getCurrentSceneReferenceCount() > 0)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> TextureTracker::getCurrentSceneLongIdleSpriteFrames(float idleThresholdSeconds) const
+{
+    std::vector<std::string> result;
+    for (const auto& pair : _spriteFrameInfo)
+    {
+        if (pair.second.getIdleTimeInSeconds() >= idleThresholdSeconds && pair.second.getCurrentSceneReferenceCount() > 0)
+        {
+            result.push_back(pair.first);
+        }
+    }
+    return result;
+}
+
+TrackerStats TextureTracker::getStats() const
+{
+    TrackerStats stats;
+    
+    stats.textureCount = static_cast<int>(_textureInfo.size());
+    stats.spriteFrameCount = static_cast<int>(_spriteFrameInfo.size());
+    stats.animationCount = static_cast<int>(_animationInfo.size());
+    
+    for (const auto& pair : _textureInfo)
+    {
+        stats.totalTextureMemory += pair.second.memorySize;
+        stats.totalCacheHits += pair.second.cacheHitCount;
+        if (pair.second.loadCount > 1 || pair.second.instanceCount > 1)
+        {
+            stats.duplicateLoadCount++;
+        }
+        if (pair.second.instanceCount > 1)
+        {
+            stats.samePathMultiInstanceCount++;
+        }
+        if (pair.second.loadCount > 1 && pair.second.instanceCount <= 1)
+        {
+            stats.multiPathSameResourceCount++;
+        }
+        if (pair.second.getIdleTimeInSeconds() >= _longIdleThreshold)
+        {
+            stats.longIdleTextureCount++;
+        }
+        
+        int sceneRefs = pair.second.getCurrentSceneReferenceCount();
+        if (sceneRefs > 0)
+        {
+            stats.currentSceneTextureCount++;
+            stats.currentSceneTextureMemory += pair.second.memorySize;
+            if (pair.second.loadCount > 1 || pair.second.instanceCount > 1)
+            {
+                stats.currentSceneDuplicateCount++;
+            }
+        }
+    }
+    
+    for (const auto& pair : _spriteFrameInfo)
+    {
+        if (pair.second.getIdleTimeInSeconds() >= _longIdleThreshold)
+        {
+            stats.longIdleSpriteFrameCount++;
+        }
+        if (pair.second.getCurrentSceneReferenceCount() > 0)
+        {
+            stats.currentSceneSpriteFrameCount++;
+        }
+    }
+    
+    for (const auto& pair : _animationInfo)
+    {
+        int playCount = pair.second.getCurrentScenePlayCount();
+        if (playCount > 0)
+        {
+            stats.currentSceneAnimationCount++;
+            stats.playingAnimationCount += playCount;
+        }
+    }
+    
+    stats.spriteNodeCount = static_cast<int>(_nodeToSpriteFrames.size());
+    
+    return stats;
+}
+
+std::string TextureTracker::getStatsString() const
+{
+    auto stats = getStats();
+    std::stringstream ss;
+    
+    ss << "=== Texture Tracker Statistics ===\n";
+    ss << "=== Global ===\n";
+    ss << "Textures: " << stats.textureCount << "\n";
+    ss << "SpriteFrames: " << stats.spriteFrameCount << "\n";
+    ss << "Animations: " << stats.animationCount << "\n";
+    ss << "Total Memory: " << stats.getTotalMemoryString() << "\n";
+    ss << "Total Cache Hits: " << stats.totalCacheHits << "\n";
+    ss << "Duplicate Loaded Textures: " << stats.duplicateLoadCount << "\n";
+    ss << "Long Idle Textures: " << stats.longIdleTextureCount << "\n";
+    ss << "Long Idle SpriteFrames: " << stats.longIdleSpriteFrameCount << "\n";
+    ss << "\n=== Current Scene ===\n";
+    ss << "Textures in Scene: " << stats.currentSceneTextureCount << "\n";
+    ss << "Scene Texture Memory: " << stats.getCurrentSceneMemoryString() << "\n";
+    ss << "SpriteFrames in Scene: " << stats.currentSceneSpriteFrameCount << "\n";
+    ss << "Animations in Scene: " << stats.currentSceneAnimationCount << "\n";
+    ss << "Scene Duplicates: " << stats.currentSceneDuplicateCount << "\n";
+    ss << "Playing Animations: " << stats.playingAnimationCount << "\n";
+    ss << "Sprite Nodes: " << stats.spriteNodeCount << "\n";
+    
+    return ss.str();
+}
+
+void TextureTracker::markTextureForRelease(const std::string& path)
+{
+    auto it = _textureInfo.find(path);
+    if (it != _textureInfo.end())
+    {
+        it->second.isMarkedForRelease = true;
+    }
+}
+
+void TextureTracker::markSpriteFrameForRelease(const std::string& name)
+{
+    auto it = _spriteFrameInfo.find(name);
+    if (it != _spriteFrameInfo.end())
+    {
+        it->second.isMarkedForRelease = true;
+    }
+}
+
+void TextureTracker::unmarkTextureForRelease(const std::string& path)
+{
+    auto it = _textureInfo.find(path);
+    if (it != _textureInfo.end())
+    {
+        it->second.isMarkedForRelease = false;
+    }
+}
+
+void TextureTracker::unmarkSpriteFrameForRelease(const std::string& name)
+{
+    auto it = _spriteFrameInfo.find(name);
+    if (it != _spriteFrameInfo.end())
+    {
+        it->second.isMarkedForRelease = false;
+    }
+}
+
+void TextureTracker::releaseMarkedResources()
+{
+    auto textureCache = Director::getInstance()->getTextureCache();
+    auto spriteFrameCache = SpriteFrameCache::getInstance();
+    
+    std::vector<std::string> texturesToRemove;
+    std::vector<std::string> framesToRemove;
+    
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.isMarkedForRelease)
+        {
+            texturesToRemove.push_back(pair.first);
+        }
+    }
+    
+    for (const auto& pair : _spriteFrameInfo)
+    {
+        if (pair.second.isMarkedForRelease)
+        {
+            framesToRemove.push_back(pair.first);
+        }
+    }
+    
+    for (const auto& name : framesToRemove)
+    {
+        spriteFrameCache->removeSpriteFrameByName(name);
+        _spriteFrameInfo.erase(name);
+    }
+    
+    for (const auto& path : texturesToRemove)
+    {
+        textureCache->removeTextureForKey(path);
+        _textureInfo.erase(path);
+    }
+}
+
+void TextureTracker::setLongIdleThreshold(float seconds)
+{
+    _longIdleThreshold = seconds;
+}
+
+float TextureTracker::getLongIdleThreshold() const
+{
+    return _longIdleThreshold;
+}
+
+void TextureTracker::forEachTexture(std::function<void(const TextureTrackInfo&)> callback) const
+{
+    for (const auto& pair : _textureInfo)
+    {
+        callback(pair.second);
+    }
+}
+
+void TextureTracker::forEachSpriteFrame(std::function<void(const SpriteFrameTrackInfo&)> callback) const
+{
+    for (const auto& pair : _spriteFrameInfo)
+    {
+        callback(pair.second);
+    }
+}
+
+void TextureTracker::forEachAnimation(std::function<void(const AnimationTrackInfo&)> callback) const
+{
+    for (const auto& pair : _animationInfo)
+    {
+        callback(pair.second);
+    }
+}
+
+void TextureTracker::forEachCurrentSceneTexture(std::function<void(const TextureTrackInfo&)> callback) const
+{
+    for (const auto& pair : _textureInfo)
+    {
+        if (pair.second.getCurrentSceneReferenceCount() > 0)
+        {
+            callback(pair.second);
+        }
+    }
+}
+
+void TextureTracker::forEachCurrentSceneSpriteFrame(std::function<void(const SpriteFrameTrackInfo&)> callback) const
+{
+    for (const auto& pair : _spriteFrameInfo)
+    {
+        if (pair.second.getCurrentSceneReferenceCount() > 0)
+        {
+            callback(pair.second);
+        }
+    }
+}
+
+void TextureTracker::forEachCurrentSceneAnimation(std::function<void(const AnimationTrackInfo&)> callback) const
+{
+    for (const auto& pair : _animationInfo)
+    {
+        if (pair.second.getCurrentScenePlayCount() > 0)
+        {
+            callback(pair.second);
+        }
+    }
+}
+
+std::string TextureTracker::getNodePath(Node* node) const
+{
+    if (!node)
+        return "";
+
+    std::string path;
+    Node* current = node;
+    while (current)
+    {
+        std::string name = current->getName();
+        if (name.empty())
+        {
+            char buf[64];
+            snprintf(buf, sizeof(buf), "<%s_tag%d>", typeid(*current).name(), current->getTag());
+            name = buf;
+        }
+        if (path.empty())
+            path = name;
+        else
+            path = name + "/" + path;
+        current = current->getParent();
+    }
+    return path;
+}
+
+bool TextureTracker::isNodeInCurrentScene(Node* node) const
+{
+    if (!node)
+        return false;
+
+    auto director = Director::getInstance();
+    auto runningScene = director->getRunningScene();
+    if (!runningScene)
+        return false;
+
+    Node* current = node;
+    while (current)
+    {
+        if (current == runningScene)
+            return true;
+        current = current->getParent();
+    }
+    return false;
+}
+
+void TextureTracker::clear()
+{
+    _textureInfo.clear();
+    _spriteFrameInfo.clear();
+    _animationInfo.clear();
+    _textureToPath.clear();
+    _spriteFrameToName.clear();
+    _animationToName.clear();
+}
+
+size_t TextureTracker::calculateTextureMemorySize(Texture2D* texture) const
+{
+    if (!texture)
+        return 0;
+    
+    unsigned int bpp = texture->getBitsPerPixelForFormat();
+    size_t baseSize = texture->getPixelsWide() * texture->getPixelsHigh() * bpp / 8;
+    
+    if (texture->hasMipmaps())
+    {
+        size_t mipSize = 0;
+        int w = texture->getPixelsWide() / 2;
+        int h = texture->getPixelsHigh() / 2;
+        while (w > 0 || h > 0)
+        {
+            mipSize += w * h * bpp / 8;
+            w /= 2;
+            h /= 2;
+        }
+        baseSize += mipSize;
+    }
+    
+    return baseSize;
+}
+
+void TextureTracker::updateTextureSpriteFrameRelation(const std::string& texturePath, const std::string& spriteFrameName)
+{
+    auto it = _textureInfo.find(texturePath);
+    if (it != _textureInfo.end())
+    {
+        it->second.spriteFrames.insert(spriteFrameName);
+    }
+}
+
+void TextureTracker::updateAnimationSpriteFrameRelation(const std::string& animationName, const std::vector<std::string>& frameNames)
+{
+    for (const auto& frameName : frameNames)
+    {
+        auto sfIt = _spriteFrameInfo.find(frameName);
+        if (sfIt != _spriteFrameInfo.end())
+        {
+            sfIt->second.animations.insert(animationName);
+            
+            auto texIt = _textureInfo.find(sfIt->second.texturePath);
+            if (texIt != _textureInfo.end())
+            {
+                texIt->second.animations.insert(animationName);
+            }
+        }
+    }
+}
+
+void TextureTracker::removeNodeFromTextureInfo(Node* node, const std::string& texturePath)
+{
+    auto texIt = _textureInfo.find(texturePath);
+    if (texIt != _textureInfo.end())
+    {
+        texIt->second.referencingNodes.erase(node);
+    }
+}
+
+void TextureTracker::removeNodeFromSpriteFrameInfo(Node* node, const std::string& spriteFrameName)
+{
+    auto sfIt = _spriteFrameInfo.find(spriteFrameName);
+    if (sfIt != _spriteFrameInfo.end())
+    {
+        sfIt->second.referencingNodes.erase(node);
+    }
+}
+
+void TextureTracker::updateNodeReferenceInfo(NodeReferenceInfo& refInfo, Node* node)
+{
+    refInfo.node = node;
+    refInfo.nodeName = node->getName();
+    refInfo.nodeTag = node->getTag();
+    refInfo.nodePath = getNodePath(node);
+    refInfo.isInCurrentScene = isNodeInCurrentScene(node);
+}
+
+int TextureTrackInfo::getCurrentSceneReferenceCount() const
+{
+    int count = 0;
+    for (const auto& pair : referencingNodes)
+    {
+        if (pair.second.isInCurrentScene)
+            count++;
+    }
+    return count;
+}
+
+std::vector<std::string> TextureTrackInfo::getCurrentSceneNodePaths() const
+{
+    std::vector<std::string> paths;
+    for (const auto& pair : referencingNodes)
+    {
+        if (pair.second.isInCurrentScene)
+            paths.push_back(pair.second.nodePath);
+    }
+    return paths;
+}
+
+int SpriteFrameTrackInfo::getCurrentSceneReferenceCount() const
+{
+    int count = 0;
+    for (const auto& pair : referencingNodes)
+    {
+        if (pair.second.isInCurrentScene)
+            count++;
+    }
+    return count;
+}
+
+std::vector<std::string> SpriteFrameTrackInfo::getCurrentSceneNodePaths() const
+{
+    std::vector<std::string> paths;
+    for (const auto& pair : referencingNodes)
+    {
+        if (pair.second.isInCurrentScene)
+            paths.push_back(pair.second.nodePath);
+    }
+    return paths;
+}
+
+int AnimationTrackInfo::getCurrentScenePlayCount() const
+{
+    int count = 0;
+    for (const auto& pair : playingInstances)
+    {
+        if (pair.second.isInCurrentScene)
+            count++;
+    }
+    return count;
+}
+
+std::vector<std::string> AnimationTrackInfo::getCurrentScenePlayerPaths() const
+{
+    std::vector<std::string> paths;
+    for (const auto& pair : playingInstances)
+    {
+        if (pair.second.isInCurrentScene)
+            paths.push_back(pair.second.nodePath);
+    }
+    return paths;
+}
+
+std::string TrackerStats::getCurrentSceneMemoryString() const
+{
+    return utils::getSizeString(currentSceneTextureMemory);
+}
+
+#else // CC_DEBUG_TEXTURE_TRACKER_ENABLED
+
+// Empty implementations when texture tracker is disabled - compile to nothing
+
+float TextureTrackInfo::getAgeInSeconds() const { return 0.0f; }
+float TextureTrackInfo::getIdleTimeInSeconds() const { return 0.0f; }
+std::string TextureTrackInfo::getMemorySizeString() const { return ""; }
+std::string TextureTrackInfo::getSourceString() const { return ""; }
+std::string TextureTrackInfo::getPixelFormatString() const { return ""; }
+TextureTrackInfo::DuplicateType TextureTrackInfo::getDuplicateType() const { return DuplicateType::NONE; }
+std::string TextureTrackInfo::getDuplicateTypeString() const { return ""; }
+int TextureTrackInfo::getCurrentSceneReferenceCount() const { return 0; }
+std::vector<std::string> TextureTrackInfo::getCurrentSceneNodePaths() const { return {}; }
+
+float SpriteFrameTrackInfo::getAgeInSeconds() const { return 0.0f; }
+float SpriteFrameTrackInfo::getIdleTimeInSeconds() const { return 0.0f; }
+int SpriteFrameTrackInfo::getCurrentSceneReferenceCount() const { return 0; }
+std::vector<std::string> SpriteFrameTrackInfo::getCurrentSceneNodePaths() const { return {}; }
+
+float AnimationTrackInfo::getAgeInSeconds() const { return 0.0f; }
+float AnimationTrackInfo::getIdleTimeInSeconds() const { return 0.0f; }
+int AnimationTrackInfo::getCurrentScenePlayCount() const { return 0; }
+std::vector<std::string> AnimationTrackInfo::getCurrentScenePlayerPaths() const { return {}; }
+
+std::string TrackerStats::getTotalMemoryString() const { return ""; }
+std::string TrackerStats::getCurrentSceneMemoryString() const { return ""; }
+
+const std::unordered_map<std::string, TextureTrackInfo> TextureTracker::_textureInfo;
+const std::unordered_map<std::string, SpriteFrameTrackInfo> TextureTracker::_spriteFrameInfo;
+const std::unordered_map<std::string, AnimationTrackInfo> TextureTracker::_animationInfo;
+
+TextureTracker* TextureTracker::getInstance()
+{
+    if (s_instance == nullptr)
+    {
+        s_instance = new (std::nothrow) TextureTracker();
+    }
+    return s_instance;
+}
+
+void TextureTracker::destroyInstance()
+{
+    if (s_instance)
+    {
+        delete s_instance;
+        s_instance = nullptr;
+    }
+}
+
+TextureTracker::TextureTracker() {}
+TextureTracker::~TextureTracker() {}
+void TextureTracker::setEnabled(bool) {}
+bool TextureTracker::isEnabled() const { return false; }
+
+void TextureTracker::trackTextureLoad(const std::string&, Texture2D*, ResourceSource) {}
+void TextureTracker::trackTextureCacheHit(const std::string&, Texture2D*) {}
+void TextureTracker::trackTextureRelease(Texture2D*) {}
+void TextureTracker::trackTextureUse(const std::string&) {}
+void TextureTracker::trackSpriteFrameLoad(const std::string&, SpriteFrame*, const std::string&) {}
+void TextureTracker::trackSpriteFrameRelease(SpriteFrame*) {}
+void TextureTracker::trackSpriteFrameUse(const std::string&) {}
+void TextureTracker::trackAnimationLoad(const std::string&, Animation*) {}
+void TextureTracker::trackAnimationRelease(Animation*) {}
+void TextureTracker::trackAnimationUse(const std::string&) {}
+void TextureTracker::trackSpriteNode(Sprite*) {}
+void TextureTracker::untrackSpriteNode(Sprite*) {}
+void TextureTracker::trackSpriteFrameUseByNode(const std::string&, Node*) {}
+void TextureTracker::trackAnimationPlay(const std::string&, Node*) {}
+void TextureTracker::trackAnimationStop(const std::string&, Node*) {}
+void TextureTracker::untrackAllByNode(Node*) {}
+void TextureTracker::markNodeExitedScene(Node*) {}
+void TextureTracker::clearAllNodeSceneMembership() {}
+void TextureTracker::updateNodeSceneMembership() {}
+void TextureTracker::removeTextureByPath(const std::string&) {}
+void TextureTracker::removeSpriteFrameByName(const std::string&) {}
+void TextureTracker::removeAnimationByName(const std::string&) {}
+
+const std::unordered_map<std::string, TextureTrackInfo>& TextureTracker::getTextureInfo() const { return _textureInfo; }
+const std::unordered_map<std::string, SpriteFrameTrackInfo>& TextureTracker::getSpriteFrameInfo() const { return _spriteFrameInfo; }
+const std::unordered_map<std::string, AnimationTrackInfo>& TextureTracker::getAnimationInfo() const { return _animationInfo; }
+
+std::vector<std::string> TextureTracker::getDuplicateLoadedTextures() const { return {}; }
+std::vector<std::string> TextureTracker::getCurrentSceneDuplicateTextures() const { return {}; }
+std::vector<std::string> TextureTracker::getSamePathMultiInstanceTextures() const { return {}; }
+std::vector<std::string> TextureTracker::getMultiPathSameResourceTextures() const { return {}; }
+std::vector<std::string> TextureTracker::getLongIdleTextures(float) const { return {}; }
+std::vector<std::string> TextureTracker::getLongIdleSpriteFrames(float) const { return {}; }
+std::vector<std::string> TextureTracker::getCurrentSceneLongIdleTextures(float) const { return {}; }
+std::vector<std::string> TextureTracker::getCurrentSceneLongIdleSpriteFrames(float) const { return {}; }
+
+TrackerStats TextureTracker::getStats() const { return {}; }
+std::string TextureTracker::getStatsString() const { return ""; }
+
+void TextureTracker::markTextureForRelease(const std::string&) {}
+void TextureTracker::markSpriteFrameForRelease(const std::string&) {}
+void TextureTracker::unmarkTextureForRelease(const std::string&) {}
+void TextureTracker::unmarkSpriteFrameForRelease(const std::string&) {}
+void TextureTracker::releaseMarkedResources() {}
+void TextureTracker::setLongIdleThreshold(float) {}
+float TextureTracker::getLongIdleThreshold() const { return 60.0f; }
+void TextureTracker::forEachTexture(std::function<void(const TextureTrackInfo&)>) const {}
+void TextureTracker::forEachSpriteFrame(std::function<void(const SpriteFrameTrackInfo&)>) const {}
+void TextureTracker::forEachAnimation(std::function<void(const AnimationTrackInfo&)>) const {}
+void TextureTracker::forEachCurrentSceneTexture(std::function<void(const TextureTrackInfo&)>) const {}
+void TextureTracker::forEachCurrentSceneSpriteFrame(std::function<void(const SpriteFrameTrackInfo&)>) const {}
+void TextureTracker::forEachCurrentSceneAnimation(std::function<void(const AnimationTrackInfo&)>) const {}
+
+std::string TextureTracker::getNodePath(Node*) const { return ""; }
+bool TextureTracker::isNodeInCurrentScene(Node*) const { return false; }
+void TextureTracker::clear() {}
+
+#endif // CC_DEBUG_TEXTURE_TRACKER_ENABLED
 
 NS_CC_END

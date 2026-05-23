@@ -211,24 +211,43 @@ private: varType varName; public: virtual inline varType get##funName() const { 
 
 /// @name Cocos2d debug
 /// @{
-#if !defined(COCOS2D_DEBUG) || COCOS2D_DEBUG == 0
-#define CCLOG(...)       do {} while (0)
-#define CCLOGINFO(...)   do {} while (0)
-#define CCLOGERROR(...)  do {} while (0)
-#define CCLOGWARN(...)   do {} while (0)
+#if CC_DEBUG_LOG_ENABLED
+  #define CCLOG(format, ...)      cocos2d::log(format, ##__VA_ARGS__)
+  #define CCLOGERROR(format,...)  cocos2d::log(format, ##__VA_ARGS__)
+  #define CCLOGWARN(...)          __CCLOGWITHFUNCTION(__VA_ARGS__)
+#else
+  #define CCLOG(...)              do {} while (0)
+  #define CCLOGERROR(...)         do {} while (0)
+  #define CCLOGWARN(...)          do {} while (0)
+#endif
 
-#elif COCOS2D_DEBUG == 1
-#define CCLOG(format, ...)      cocos2d::log(format, ##__VA_ARGS__)
-#define CCLOGERROR(format,...)  cocos2d::log(format, ##__VA_ARGS__)
-#define CCLOGINFO(format,...)   do {} while (0)
-#define CCLOGWARN(...) __CCLOGWITHFUNCTION(__VA_ARGS__)
+#if CC_DEBUG_LOG_INFO_ENABLED
+  #define CCLOGINFO(format,...)   cocos2d::log(format, ##__VA_ARGS__)
+#else
+  #define CCLOGINFO(...)          do {} while (0)
+#endif
 
-#elif COCOS2D_DEBUG > 1
-#define CCLOG(format, ...)      cocos2d::log(format, ##__VA_ARGS__)
-#define CCLOGERROR(format,...)  cocos2d::log(format, ##__VA_ARGS__)
-#define CCLOGINFO(format,...)   cocos2d::log(format, ##__VA_ARGS__)
-#define CCLOGWARN(...) __CCLOGWITHFUNCTION(__VA_ARGS__)
-#endif // COCOS2D_DEBUG
+/** Aliases keyed off the unified DebugProfile (see `base/CCDebugProfile.h`).
+ *  These names describe *what* is being gated rather than the legacy
+ *  `COCOS2D_DEBUG` numeric level, but resolve to the same underlying macros.
+ */
+#if CC_DEBUG_LOG_ENABLED
+  #define CC_DEBUG_LOG(format, ...)    cocos2d::log(format, ##__VA_ARGS__)
+#else
+  #define CC_DEBUG_LOG(format, ...)    do {} while (0)
+#endif
+
+#if CC_DEBUG_LOG_INFO_ENABLED
+  #define CC_DEBUG_LOG_INFO(format, ...)  cocos2d::log(format, ##__VA_ARGS__)
+#else
+  #define CC_DEBUG_LOG_INFO(format, ...)  do {} while (0)
+#endif
+
+#if CC_DEBUG_PLATFORM_LOG_ENABLED
+  #define CC_DEBUG_PLATFORM_LOG(format, ...)  cocos2d::log(format, ##__VA_ARGS__)
+#else
+  #define CC_DEBUG_PLATFORM_LOG(format, ...)  do {} while (0)
+#endif
 
 /** Lua engine debug */
 #if !defined(COCOS2D_DEBUG) || COCOS2D_DEBUG == 0 || CC_LUA_ENGINE_DEBUG == 0

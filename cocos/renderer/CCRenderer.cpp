@@ -639,8 +639,10 @@ void Renderer::drawBatchedTriangles()
                                      _triBatchesToDraw[i].offset * sizeof(_indices[0]));
         _commandBuffer->endRenderPass();
 
+#if CC_DEBUG_RENDER_STATS_ENABLED
         _drawnBatches++;
         _drawnVertices += _triBatchesToDraw[i].indicesToDraw;
+#endif
     }
 
     /************** 3: Cleanup *************/
@@ -671,16 +673,22 @@ void Renderer::drawCustomCommand(RenderCommand *command)
                                      cmd->getIndexFormat(),
                                      cmd->getIndexDrawCount(),
                                      cmd->getIndexDrawOffset());
+#if CC_DEBUG_RENDER_STATS_ENABLED
         _drawnVertices += cmd->getIndexDrawCount();
+#endif
     }
     else
     {
         _commandBuffer->drawArrays(cmd->getPrimitiveType(),
                                    cmd->getVertexDrawStart(),
                                    cmd->getVertexDrawCount());
+#if CC_DEBUG_RENDER_STATS_ENABLED
         _drawnVertices += cmd->getVertexDrawCount();
+#endif
     }
+#if CC_DEBUG_RENDER_STATS_ENABLED
     _drawnBatches++;
+#endif
     _commandBuffer->endRenderPass();
 
     if (cmd->getAfterCallback()) cmd->getAfterCallback()();

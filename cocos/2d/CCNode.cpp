@@ -178,7 +178,7 @@ Node::~Node()
     
     _eventDispatcher->removeEventListenersForTarget(this);
     
-#if CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS && COCOS2D_DEBUG > 0
+#if CC_DEBUG_ASSERT_ENABLED && CC_NODE_DEBUG_VERIFY_EVENT_LISTENERS
     _eventDispatcher->debugCheckNodeHasNoEventListenersOnDestruction(this);
 #endif
 

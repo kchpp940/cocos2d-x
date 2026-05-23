@@ -167,15 +167,43 @@ public:
     void clean();
 
     /* returns the number of drawn batches in the last frame */
-    ssize_t getDrawnBatches() const { return _drawnBatches; }
+    ssize_t getDrawnBatches() const {
+#if CC_DEBUG_RENDER_STATS_ENABLED
+        return _drawnBatches;
+#else
+        return 0;
+#endif
+    }
     /* RenderCommands (except) TrianglesCommand should update this value */
-    void addDrawnBatches(ssize_t number) { _drawnBatches += number; };
+    void addDrawnBatches(ssize_t number) {
+#if CC_DEBUG_RENDER_STATS_ENABLED
+        _drawnBatches += number;
+#else
+        (void)number;
+#endif
+    }
     /* returns the number of drawn triangles in the last frame */
-    ssize_t getDrawnVertices() const { return _drawnVertices; }
+    ssize_t getDrawnVertices() const {
+#if CC_DEBUG_RENDER_STATS_ENABLED
+        return _drawnVertices;
+#else
+        return 0;
+#endif
+    }
     /* RenderCommands (except) TrianglesCommand should update this value */
-    void addDrawnVertices(ssize_t number) { _drawnVertices += number; };
+    void addDrawnVertices(ssize_t number) {
+#if CC_DEBUG_RENDER_STATS_ENABLED
+        _drawnVertices += number;
+#else
+        (void)number;
+#endif
+    }
     /* clear draw stats */
-    void clearDrawStats() { _drawnBatches = _drawnVertices = 0; }
+    void clearDrawStats() {
+#if CC_DEBUG_RENDER_STATS_ENABLED
+        _drawnBatches = _drawnVertices = 0;
+#endif
+    }
 
     /**
      Set render targets. If not set, will use default render targets. It will effect all commands.
@@ -527,8 +555,10 @@ protected:
     unsigned int _filledVertex = 0;
 
     // stats
+#if CC_DEBUG_RENDER_STATS_ENABLED
     unsigned int _drawnBatches = 0;
     unsigned int _drawnVertices = 0;
+#endif
     //the flag for checking whether renderer is rendering
     bool _isRendering = false;
     bool _isDepthTestFor2D = false;

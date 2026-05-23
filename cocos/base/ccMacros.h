@@ -196,7 +196,12 @@ It should work same as apples CFSwapInt32LittleToHost(..)
 /**********************/
 /** Profiling Macros **/
 /**********************/
-#if CC_ENABLE_PROFILERS
+/**
+ * Profiling macros are now derived from the unified DebugProfile
+ * (see `base/CCDebugProfile.h`). Set `CC_DEBUG_PROFILE=3` (VERBOSE)
+ * to enable profilers; use `CC_DEBUG_PROFILERS_ENABLED` to override.
+ */
+#if CC_DEBUG_PROFILERS_ENABLED
 
 #define CC_PROFILER_DISPLAY_TIMERS() NS_CC::Profiler::getInstance()->displayTimers()
 #define CC_PROFILER_PURGE_ALL() NS_CC::Profiler::getInstance()->releaseAllTimers()

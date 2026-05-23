@@ -129,6 +129,15 @@ target_link_libraries(${APP_NAME} cocos2d)
 
 target_include_directories(${APP_NAME} PRIVATE Classes)
 
+# ---------- DebugProfile 配置 (统一调试开关) ----------
+# CC_DEBUG_PROFILE 档位:
+#   0 = OFF      (Release)
+#   1 = ERRORS   (仅断言 + 错误/警告日志)
+#   2 = BASIC    (以上 + 信息日志 + 渲染统计)
+#   3 = VERBOSE  (全部: 性能分析器, 纹理追踪, Scheduler 计时, 事件日志)
+# 默认值根据 CMAKE_BUILD_TYPE 派生: Debug/RelWithDebInfo -> 2, Release -> 0
+# 可通过命令行覆盖: cmake -DCC_DEBUG_PROFILE_VALUE=3 ...
+
 setup_cocos_app_config(${APP_NAME})
 if(XCODE)
     set_target_properties(${APP_NAME} PROPERTIES RESOURCE "${APP_UI_RES}")

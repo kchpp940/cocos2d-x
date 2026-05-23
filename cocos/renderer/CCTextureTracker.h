@@ -304,6 +304,7 @@ private:
     ~TextureTracker();
 
     static TextureTracker* s_instance;
+#if CC_DEBUG_TEXTURE_TRACKER_ENABLED
     bool _enabled;
     float _longIdleThreshold;
 
@@ -323,6 +324,14 @@ private:
     void removeNodeFromTextureInfo(Node* node, const std::string& texturePath);
     void removeNodeFromSpriteFrameInfo(Node* node, const std::string& spriteFrameName);
     void updateNodeReferenceInfo(NodeReferenceInfo& refInfo, Node* node);
+#else
+    // When disabled, provide empty implementations that compile to nothing
+    static const bool _enabled = false;
+    static constexpr float _longIdleThreshold = 60.0f;
+    static const std::unordered_map<std::string, TextureTrackInfo> _textureInfo;
+    static const std::unordered_map<std::string, SpriteFrameTrackInfo> _spriteFrameInfo;
+    static const std::unordered_map<std::string, AnimationTrackInfo> _animationInfo;
+#endif
 };
 
 NS_CC_END
